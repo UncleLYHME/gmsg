@@ -4,24 +4,17 @@ from gmsg.backends import common
 
 
 def args(**kw):
-    base = {"json": False, "to": "Alex", "limit": 5, "draft": True, "text": "hi"}
+    base = {"json": False, "to": "Test Chat", "limit": 5, "draft": True, "text": "hi"}
     base.update(kw)
     return types.SimpleNamespace(**base)
 
 
 def test_aria_direction_and_timestamp():
-    assert common.aria_direction("Alex said: hi. Received on Monday 9:00 AM.") == "received"
+    assert common.aria_direction("Sender said: hi. Received on Monday 9:00 AM.") == "received"
     assert common.aria_direction("You said: hi. Sent on Monday.") == "sent"
     assert common.aria_direction("") == "sent"
     assert common.aria_timestamp("You said: hi. Sent on Monday 9:05 AM. Delivered.") == "Monday 9:05 AM"
     assert common.aria_timestamp("no stamp") == ""
-
-
-def test_sent_message_seen_ignores_received():
-    msgs = [{"direction": "received", "body": "On my way"}, {"direction": "sent", "body": "other"}]
-    assert not common.sent_message_seen(msgs, "on my way", str.lower)
-    msgs.append({"direction": "sent", "body": "On my way now"})
-    assert common.sent_message_seen(msgs, "on my way", str.lower)
 
 
 def backend(**overrides):
@@ -36,7 +29,7 @@ def backend(**overrides):
         pair_text="paired?",
         status=lambda: {"ok": True, "paired": True},
         ready_text="ready",
-        list_chats=lambda limit: [{"index": "1", "title": "Alex", "preview": "x" * 130}],
+        list_chats=lambda limit: [{"index": "1", "title": "Test Chat", "preview": "x" * 130}],
         history=lambda to, limit: {"ok": False, "error": "Conversation not found"},
         send=send,
     )
@@ -51,11 +44,11 @@ def test_run_app_backend_dispatch(capsys):
     assert common.run_app_backend(args(command="status"), **kw) == 0
     assert common.run_app_backend(args(command="chats"), **kw) == 0
     assert common.run_app_backend(args(command="send"), **kw) == 0
-    assert calls["send"] == [("Alex", "hi", True)]
+    assert calls["send"] == [("Test Chat", "hi", True)]
     assert common.run_app_backend(args(command="history"), **kw) == 1
     assert common.run_app_backend(args(command="nope"), **kw) == 2
     out, err = capsys.readouterr()
-    assert out.splitlines() == ["paired?", "ready", "1. Alex — " + "x" * 117 + "...", "Message prepared: hi"]
+    assert out.splitlines() == ["paired?", "ready", "1. Test Chat — " + "x" * 117 + "...", "Message prepared."]
     assert err == "gmsg: Conversation not found\n"
 
 
@@ -65,3 +58,8 @@ def test_run_app_backend_json_error(capsys):
     kw, _ = backend(status=boom)
     assert common.run_app_backend(args(command="status", json=True), **kw) == 1
     assert capsys.readouterr().out == '{"ok": false, "error": "not ready"}\n'
+
+
+def test_plain_output_escapes_terminal_controls(capsys):
+    common.print_chats([{"index": "1", "title": "Bad\x1b]0;title\x07", "preview": "line\nnext"}])
+    assert capsys.readouterr().out == "1. Bad\\u001b]0;title\\u0007 — line\\u000anext\n"

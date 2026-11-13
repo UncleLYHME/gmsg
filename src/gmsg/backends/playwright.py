@@ -1,23 +1,19 @@
-"""Playwright/CDP backend."""
+"""Playwright isolated-profile backend."""
 from __future__ import annotations
 
 import json
 import re
-import subprocess
 import sys
-import time as _time
-import urllib.request
 
 from ..config import (
     AUTH_MODE,
-    AUTH_STATE,
     AUTOMATION_USER_DATA_DIR,
-    CDP_PORT,
     MESSAGES_URL,
     PROFILE_DIRECTORY,
-    REAL_CHROME_USER_DATA_DIR,
 )
-from ..utils import norm
+from ..routes import resolve_route
+from ..security import harden_private_tree, private_umask
+from ..utils import exact_title_match, is_messages_url, norm
 from .common import aria_direction, aria_timestamp, print_chats, print_history, print_json
 
 try:
@@ -27,104 +23,56 @@ except Exception:  # pragma: no cover - exercised in environments without Playwr
     sync_playwright = None
     PWTimeout = TimeoutError
 
+
 def get_page(headless: bool = True):
+    """Launch a browser on Messages with owner-only persistent state."""
     if sync_playwright is None:
         raise RuntimeError("Playwright is required for browser automation. Install with `pip install gmsg[playwright]`.")
-    """Launch browser and return a page on the Messages URL with persisted auth.
-
-    Use a persistent Chrome profile instead of Playwright storage_state. Google
-    Messages auth relies on more than cookies/localStorage, and storage_state can
-    report a misleading paired-looking URL after auth expires. A persistent
-    profile gives us QR-pairing and Google sign-in durability.
-    """
+    profile_dir = harden_private_tree(AUTOMATION_USER_DATA_DIR)
     p = sync_playwright().start()
-    AUTH_STATE.parent.mkdir(parents=True, exist_ok=True)
-    if AUTH_MODE == "cdp":
-        return get_cdp_page(p)
 
-    AUTOMATION_USER_DATA_DIR.mkdir(parents=True, exist_ok=True)
-
-    chrome_args = ["--no-sandbox", "--disable-dev-shm-usage"]
+    chrome_args = ["--disable-dev-shm-usage"]
     if PROFILE_DIRECTORY:
         chrome_args.append(f"--profile-directory={PROFILE_DIRECTORY}")
 
-    context = p.chromium.launch_persistent_context(
-        str(AUTOMATION_USER_DATA_DIR),
-        headless=headless,
-        channel="chrome",
-        viewport={"width": 1280, "height": 800},
-        args=chrome_args,
-    )
-    page = context.pages[0] if context.pages else context.new_page()
-    page.goto(MESSAGES_URL, wait_until="domcontentloaded", timeout=30000)
+    try:
+        with private_umask():
+            context = p.chromium.launch_persistent_context(
+                str(profile_dir),
+                headless=headless,
+                channel="chrome",
+                viewport={"width": 1280, "height": 800},
+                args=chrome_args,
+            )
+        page = context.pages[0] if context.pages else context.new_page()
+        page.goto(MESSAGES_URL, wait_until="domcontentloaded", timeout=30000)
+        _require_messages_origin(page)
+    except Exception:
+        p.stop()
+        raise
 
     return p, None, context, page
 
 
-def cdp_available() -> bool:
-    try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{CDP_PORT}/json/version", timeout=1) as r:
-            return r.status == 200
-    except Exception:
-        return False
-
-
-def open_real_chrome_profile() -> None:
-    args = [
-        "open", "-na", "Google Chrome", "--args",
-        f"--remote-debugging-port={CDP_PORT}",
-        f"--profile-directory={PROFILE_DIRECTORY}",
-        MESSAGES_URL,
-    ]
-    subprocess.run(args, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-
-def get_cdp_page(p):
-    if not cdp_available():
-        open_real_chrome_profile()
-        deadline = _time.time() + 20
-        while _time.time() < deadline and not cdp_available():
-            _time.sleep(0.5)
-    if not cdp_available():
-        raise RuntimeError(
-            f"Chrome CDP port {CDP_PORT} is not available. Quit Chrome and run again, "
-            "or launch Chrome with --remote-debugging-port first."
-        )
-    browser = p.chromium.connect_over_cdp(f"http://127.0.0.1:{CDP_PORT}")
-    context = browser.contexts[0] if browser.contexts else browser.new_context(viewport={"width": 1280, "height": 800})
-    page = None
-    for candidate in context.pages:
-        if "messages.google.com" in candidate.url:
-            page = candidate
-            break
-    if page is None:
-        page = context.new_page()
-    page.goto(MESSAGES_URL, wait_until="domcontentloaded", timeout=30000)
-    return p, browser, context, page
-
-
-def save_auth(context) -> None:
-    # Keep legacy storage_state as a diagnostic/export artifact, but the durable
-    # auth source is PROFILE_DIR.
-    try:
-        context.storage_state(path=str(AUTH_STATE))
-    except Exception:
-        pass
-
-
 def close_browser(p, browser, context) -> None:
     try:
-        if AUTH_MODE != "cdp":
-            context.close()
+        context.close()
     finally:
-        if browser is not None and AUTH_MODE != "cdp":
+        if browser is not None:
             browser.close()
         p.stop()
+
+
+def _require_messages_origin(page) -> None:
+    if not is_messages_url(page.url):
+        raise RuntimeError("Refusing browser automation outside the exact Google Messages origin")
 
 
 def status_data(page) -> dict:
     try:
         url = page.url
+        if not is_messages_url(url):
+            return {"ok": False, "paired": False, "error": "Page is not the exact Google Messages origin"}
         has_conversations = False
         try:
             has_conversations = page.locator("a[role='option']").count() > 0
@@ -139,9 +87,7 @@ def status_data(page) -> dict:
             "url": url,
             "title": page.title(),
             "auth_mode": AUTH_MODE,
-            "user_data_dir": str(AUTOMATION_USER_DATA_DIR if AUTH_MODE != "cdp" else REAL_CHROME_USER_DATA_DIR),
             "profile_directory": PROFILE_DIRECTORY,
-            "cdp_port": CDP_PORT if AUTH_MODE == "cdp" else None,
             "conversation_count": page.locator("a[role='option']").count() if not on_welcome else 0,
         }
     except Exception as exc:
@@ -149,6 +95,7 @@ def status_data(page) -> dict:
 
 
 def _wait_for_convs(page, timeout=25000):
+    _require_messages_origin(page)
     try:
         page.wait_for_selector("a[role='option']", timeout=timeout)
     except PWTimeout:
@@ -158,20 +105,46 @@ def _wait_for_convs(page, timeout=25000):
 
 
 def _find_chat(page, recipient: str):
-    """Find a conversation by name, click it, return True if found."""
+    """Click one exact conversation title and return its display title."""
     if not _wait_for_convs(page):
-        return False
+        return None
 
+    recipient = resolve_route(recipient)
     target = norm(recipient)
+    if not target:
+        return None
     links = page.locator("a[role='option']")
-    count = links.count()
-    for i in range(count):
+    matches = []
+    for i in range(links.count()):
         link = links.nth(i)
-        text = norm(link.inner_text())
-        if target in text or text in target:
-            link.click()
-            return True
-    return False
+        if not link.is_visible():
+            continue
+        title = (link.inner_text() or "").strip().split("\n")[0]
+        if exact_title_match(recipient, title):
+            matches.append((link, title))
+    if len(matches) != 1:
+        return None
+    link, title = matches[0]
+    link.click()
+    _require_messages_origin(page)
+    boxes = page.locator(
+        'textarea[aria-label^="Type an RCS message to"], '
+        'textarea[aria-label^="Type an SMS message to"]'
+    )
+    for _ in range(25):
+        exact_boxes = []
+        for index in range(boxes.count()):
+            box = boxes.nth(index)
+            if not box.is_visible():
+                continue
+            label = box.get_attribute("aria-label") or ""
+            actual = re.sub(r"^Type an (?:RCS|SMS) message to\s*", "", label).strip()
+            if exact_title_match(title, actual):
+                exact_boxes.append(box)
+        if len(exact_boxes) == 1:
+            return title
+        page.wait_for_timeout(200)
+    return None
 
 
 def list_chats(page, limit: int) -> list[dict]:
@@ -194,7 +167,8 @@ def list_chats(page, limit: int) -> list[dict]:
 
 def get_history(page, recipient: str, limit: int = 20) -> dict:
     """Fetch recent messages from a conversation."""
-    if not _find_chat(page, recipient):
+    selected = _find_chat(page, recipient)
+    if not selected:
         return {"ok": False, "error": f"Conversation not found: {recipient}"}
 
     page.wait_for_timeout(2000)
@@ -218,10 +192,10 @@ def get_history(page, recipient: str, limit: int = 20) -> dict:
         # Extract message text from aria or innerText
         body = text
         if "said:" in aria:
-            body = re.sub(r"^.*?said:\s*", "", aria).split(".")[0]
+            body = re.sub(r"^.*?said:\s*", "", aria)
             body = re.sub(r"\. Received on.*$|\. Sent on.*$|\. Read\..*$|\. Pending.*$", "", body)
         if "You said:" in aria or "You sent:" in aria:
-            body = re.sub(r"^.*?said:\s*|^.*?sent:\s*", "", aria).split(".")[0]
+            body = re.sub(r"^.*?said:\s*|^.*?sent:\s*", "", aria)
             body = re.sub(r"\. Sent on.*$|\. Read\..*$|\. Delivered.*$", "", body)
         messages.append({
             "direction": direction,
@@ -235,48 +209,67 @@ def get_history(page, recipient: str, limit: int = 20) -> dict:
 
 def send_message(page, recipient: str, message: str, draft: bool = False) -> dict:
     """Click recipient conversation, compose message, optionally send."""
-    if not _find_chat(page, recipient):
+    selected = _find_chat(page, recipient)
+    if not selected:
         return {"ok": False, "error": f"Conversation not found: {recipient}"}
 
     page.wait_for_timeout(2500)
+    _require_messages_origin(page)
 
-    try:
-        msg_box = page.wait_for_selector("textarea, [contenteditable='true']", timeout=10000)
-    except PWTimeout:
+    boxes = page.locator(
+        'textarea[aria-label^="Type an RCS message to"], '
+        'textarea[aria-label^="Type an SMS message to"]'
+    )
+    matching_boxes = []
+    for index in range(boxes.count()):
+        box = boxes.nth(index)
+        if not box.is_visible():
+            continue
+        label = box.get_attribute("aria-label") or ""
+        actual = re.sub(r"^Type an (?:RCS|SMS) message to\s*", "", label).strip()
+        if exact_title_match(selected, actual):
+            matching_boxes.append(box)
+    if len(matching_boxes) != 1:
         return {"ok": False, "error": "Message field not found"}
+    msg_box = matching_boxes[0]
 
     msg_box.focus()
     msg_box.fill(message)
     page.wait_for_timeout(1500)
 
     if not draft:
-        # Send via Enter key — more reliable than button selector
-        page.keyboard.press("Enter")
-        page.wait_for_timeout(2000)
+        normalize = lambda value: re.sub(r"\s+", " ", (value or "").strip())
+        wanted = normalize(message)
 
-        # Verify: check if our message appears in the conversation
-        last_sent = page.evaluate("""() => {
-            const items = document.querySelectorAll('[role="row"] mws-conversation-message-item');
-            for (let i = items.length - 1; i >= 0; i--) {
-                const aria = items[i].getAttribute('aria-label') || '';
-                if (aria.includes('You said:')) {
-                    const sent = items[i].querySelector('[data-test-id="message-text"], mws-text-message-part');
-                    return sent ? sent.innerText.trim() : '';
-                }
-            }
-            return '';
-        }""")
-        if last_sent:
-            return {"ok": True, "sent": True, "detail": "Message sent.", "preview": last_sent[:80]}
+        def sent_texts() -> list[str]:
+            _require_messages_origin(page)
+            return page.evaluate("""() => Array.from(
+                document.querySelectorAll('[role="row"] mws-conversation-message-item')
+              ).filter(item => (item.getAttribute('aria-label') || '').includes('You said:'))
+               .map(item => {
+                 const sent = item.querySelector('[data-test-id="message-text"], mws-text-message-part');
+                 return sent ? sent.innerText.trim() : '';
+               })""")
 
-        # Fallback: try the send button
-        try:
-            send_btn = page.locator('button[aria-label*="Send"], mw-message-send-button button').first
-            send_btn.click(timeout=3000)
-            page.wait_for_timeout(1500)
-            return {"ok": True, "sent": True, "detail": "Message sent (via button)."}
-        except PWTimeout:
-            return {"ok": True, "sent": False, "detail": "Composed but send button not found"}
+        baseline = sum(1 for value in sent_texts() if normalize(value) == wanted)
+        buttons = page.locator(
+            'button[data-e2e-send-text-button], '
+            'button[aria-label="Send RCS message"], '
+            'button[aria-label="Send SMS"]'
+        )
+        available = []
+        for index in range(buttons.count()):
+            button = buttons.nth(index)
+            if button.is_visible() and button.is_enabled():
+                available.append(button)
+        if len(available) != 1:
+            return {"ok": False, "sent": False, "error": "Exact send button not found"}
+        available[0].click(timeout=3000)
+        for _ in range(20):
+            page.wait_for_timeout(1000)
+            if sum(1 for value in sent_texts() if normalize(value) == wanted) > baseline:
+                return {"ok": True, "sent": True, "detail": "Message sent."}
+        return {"ok": False, "sent": False, "error": "Send action was not verified"}
 
     return {"ok": True, "sent": False, "detail": "Message drafted."}
 
@@ -309,13 +302,10 @@ def cmd_send(page, args) -> int:
     result = send_message(page, args.to, args.text, draft=args.draft)
     if result.get("ok"):
         verb = "prepared" if args.draft else "sent"
-        preview = result.get("preview", "")
-        if preview:
-            print(f"Message {verb}: {preview}")
-        else:
-            print(f"Message {verb} via headless.")
         if args.json:
             print(json.dumps(result, ensure_ascii=False))
+        else:
+            print(f"Message {verb}.")
     else:
         print(f"gmsg: {result.get('error', 'unknown error')}", file=sys.stderr)
         return 1

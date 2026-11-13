@@ -1,0 +1,11 @@
+# Changelog
+
+## 2026-11-13
+
+- Removed unauthenticated CDP attachment and fail closed on unknown backend modes.
+- Changed `send` to read message bodies from a hidden prompt or standard input instead of process arguments.
+- Bound Chrome and Lite automation to exact application identity and exact Google Messages origins.
+- Require exact, unambiguous recipient titles before reading, drafting, or sending.
+- Protect routes and browser profiles with owner-only permissions, symlink checks, and atomic writes.
+- Neutralize terminal control characters in plain-text output and omit outgoing message previews.
+- Replaced private recovery notes with public, source-based restore guidance.

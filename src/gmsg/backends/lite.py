@@ -2,45 +2,28 @@
 from __future__ import annotations
 
 import re
-import subprocess
 import time as _time
-from pathlib import Path
 
-from ..config import LITE_APP_NAME, LITE_PROCESS_NAME
+from ..config import LITE_BUNDLE_ID
 from ..routes import resolve_route
-from ..utils import norm
-from .common import aria_timestamp, run_app_backend, sent_message_seen
-
-def lite_osascript(script: str, timeout: int = 30) -> str:
-    return subprocess.check_output(["osascript"], input=script, text=True, timeout=timeout).strip()
-
-
-def lite_running() -> bool:
-    try:
-        out = lite_osascript(f'tell application "System Events" to exists process "{LITE_PROCESS_NAME}"', timeout=5)
-        return out.lower() == "true"
-    except Exception:
-        return False
-
-
-def open_lite_messages() -> None:
-    subprocess.run(["open", "-a", LITE_APP_NAME], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-
-def lite_window_count() -> int:
-    try:
-        out = lite_osascript(
-            f'tell application "System Events" to tell process "{LITE_PROCESS_NAME}" to count windows',
-            timeout=5,
-        )
-        return int(out or "0")
-    except Exception:
-        return 0
+from ..utils import applescript_string, exact_title_match, norm
+from .common import aria_timestamp, run_app_backend
+from .lite_macos import (
+    APP_TELL,
+    ORIGIN_GUARD,
+    PROCESS_TELL,
+    TEXTAREA_HANDLERS,
+    open_app as open_lite_messages,
+    require_origin as lite_require_origin,
+    run_osascript as lite_osascript,
+    running as lite_running,
+    window_count as lite_window_count,
+)
 
 
 def reopen_lite_window() -> None:
     script = f'''
-tell application "{LITE_APP_NAME}" to activate
+tell {APP_TELL} to activate
 delay 0.2
 tell application "System Events"
   keystroke "n" using {{command down, shift down}}
@@ -73,7 +56,8 @@ def ensure_lite_messages() -> None:
 
 
 def lite_collect() -> str:
-    script = f'''
+    lite_require_origin()
+    script = f'''{ORIGIN_GUARD}
 on collect(e)
   set out to ""
   tell application "System Events"
@@ -110,7 +94,8 @@ on collect(e)
 end collect
 
 tell application "System Events"
-  tell process "{LITE_PROCESS_NAME}"
+  tell {PROCESS_TELL}
+    my requireMessagesOrigin(window 1)
     return my collect(window 1)
   end tell
 end tell
@@ -147,10 +132,10 @@ def lite_recover_window() -> None:
         reopen_lite_window()
         _time.sleep(1)
     script = f'''
-tell application "{LITE_APP_NAME}" to activate
+tell {APP_TELL} to activate
 delay 0.2
 tell application "System Events"
-  tell process "{LITE_PROCESS_NAME}"
+  tell {PROCESS_TELL}
     if (count windows) is 0 then
       keystroke "n" using {{command down, shift down}}
       delay 0.5
@@ -179,7 +164,11 @@ def lite_status_data(open_if_needed: bool = True) -> dict:
         return {"ok": False, "paired": False, "detail": "Google Messages Lite is not running.", "auth_mode": "lite"}
     if lite_window_count() == 0:
         return {"ok": False, "paired": False, "detail": "Google Messages Lite is running with no open window.", "auth_mode": "lite"}
-    raw = lite_collect()
+    try:
+        page_url = lite_require_origin()
+        raw = lite_collect()
+    except Exception as exc:
+        return {"ok": False, "paired": False, "detail": str(exc), "auth_mode": "lite"}
     current = lite_current_conversation(raw)
     has_web = "Google Messages" in raw
     has_conversation_list = "Conversations list" in raw or "Conversations. Use the" in raw
@@ -191,8 +180,8 @@ def lite_status_data(open_if_needed: bool = True) -> dict:
         "paired": paired,
         "detail": "Google Messages Lite automation is ready." if paired else "Google Messages Lite is open, but no paired conversation/composer was found.",
         "auth_mode": "lite",
-        "app": LITE_APP_NAME,
-        "process": LITE_PROCESS_NAME,
+        "bundle_id": LITE_BUNDLE_ID,
+        "url": page_url,
         "title": "Google Messages for web: Conversations" if has_web else "",
         "conversation": current,
         "conversation_count": 1 if current else (1 if has_conversation_list else 0),
@@ -203,6 +192,8 @@ def lite_require_paired() -> dict:
     status = lite_status_data()
     if status.get("paired"):
         return status
+    if "exact Google Messages origin" in status.get("detail", ""):
+        raise RuntimeError(status["detail"])
     lite_recover_window()
     deadline = _time.time() + 25
     while _time.time() < deadline:
@@ -239,16 +230,15 @@ def lite_parse_history(raw: str, limit: int = 20) -> list[dict]:
 
 
 def lite_current_matches(recipient: str, current: str) -> bool:
-    target = norm(recipient)
-    here = norm(current)
-    return bool(here and target and (here == target or here in target or target in here))
+    return exact_title_match(recipient, current)
 
 
 def lite_search_and_open(recipient: str) -> dict:
-    target = resolve_route(recipient)
-    query_path = Path("/tmp/gmsg-lite-query.txt")
-    query_path.write_text(target, encoding="utf-8")
-    script = f'''
+    target = recipient
+    if not norm(target):
+        return {"ok": False, "error": "Recipient must contain a letter or number"}
+    lite_require_origin()
+    script = f'''{ORIGIN_GUARD}
 on pressStart(e)
   tell application "System Events"
     try
@@ -287,7 +277,7 @@ on pressBest(e, wanted)
       set r to role of e as text
       set n to name of e as text
       if n is "missing value" then set n to ""
-      if n contains wanted and (r is "AXHeading" or r is "AXCheckBox" or r is "AXGroup") then
+      if n is wanted and (r is "AXHeading" or r is "AXCheckBox" or r is "AXGroup") then
         try
           perform action "AXPress" of e
         on error
@@ -306,17 +296,38 @@ on pressBest(e, wanted)
   return ""
 end pressBest
 
-set wanted to read POSIX file "{query_path}"
-tell application "{LITE_APP_NAME}" to activate
+on countBest(e, wanted)
+  set total to 0
+  tell application "System Events"
+    try
+      set r to role of e as text
+      set n to name of e as text
+      if n is "missing value" then set n to ""
+      if n is wanted and (r is "AXHeading" or r is "AXCheckBox" or r is "AXGroup") then set total to total + 1
+    end try
+    try
+      repeat with child in UI elements of e
+        set total to total + my countBest(child, wanted)
+      end repeat
+    end try
+  end tell
+  return total
+end countBest
+
+set wanted to {applescript_string(target)}
+tell {APP_TELL} to activate
 delay 0.2
 tell application "System Events"
-  tell process "{LITE_PROCESS_NAME}"
+  tell {PROCESS_TELL}
+    my requireMessagesOrigin(window 1)
     my pressStart(window 1)
     delay 0.5
     set tf to my findTextField(window 1)
     if tf is missing value then error "Search field not found"
     set value of tf to wanted
     delay 1.0
+    set resultCount to my countBest(window 1, wanted)
+    if resultCount is not 1 then error "Conversation result must be unique"
     set hit to my pressBest(window 1, wanted)
     if hit is "" then error "Conversation not found in Lite search: " & wanted
     return hit
@@ -331,10 +342,7 @@ end tell
         if lite_current_matches(target, current):
             return {"ok": True, "title": current, "resolved": target, "selected": hit, "alreadyOpen": False}
         _time.sleep(0.5)
-    current = lite_current_conversation()
-    if current:
-        return {"ok": True, "title": current, "resolved": target, "selected": hit, "alreadyOpen": False, "warning": "Selected search result but exact title did not match route"}
-    return {"ok": False, "error": f"Selected {target}, but no conversation opened"}
+    return {"ok": False, "error": "Selected result did not open the exact requested conversation"}
 
 
 def lite_click_current_chat_or_error(recipient: str) -> dict:
@@ -355,33 +363,18 @@ def lite_history(recipient: str, limit: int = 20) -> dict:
     return {"ok": True, "conversation": clicked.get("title"), "messages": messages, "count": len(messages)}
 
 
-def lite_set_textarea(message: str) -> str:
-    msg_path = Path("/tmp/gmsg-lite-message.txt")
-    msg_path.write_text(message, encoding="utf-8")
-    msg_source = 'set msg to ""' if message == "" else f'set msg to read POSIX file "{msg_path}" as «class utf8»'
-    script = f'''
-on findTextArea(e)
-  tell application "System Events"
-    try
-      if role of e is "AXTextArea" then return e
-    end try
-    try
-      repeat with child in UI elements of e
-        set found to my findTextArea(child)
-        if found is not missing value then return found
-      end repeat
-    end try
-  end tell
-  return missing value
-end findTextArea
-
-{msg_source}
-tell application "{LITE_APP_NAME}" to activate
+def lite_set_textarea(message: str, expected: str) -> str:
+    lite_require_origin()
+    script = f'''{ORIGIN_GUARD}{TEXTAREA_HANDLERS}
+set msg to {applescript_string(message)}
+set wanted to {applescript_string(expected)}
+tell {APP_TELL} to activate
 delay 0.2
 tell application "System Events"
-  tell process "{LITE_PROCESS_NAME}"
-    set ta to my findTextArea(window 1)
-    if ta is missing value then error "Message field not found"
+  tell {PROCESS_TELL}
+    my requireMessagesOrigin(window 1)
+    if my countTextAreas(window 1, wanted) is not 1 then error "Exact recipient message field must be unique"
+    set ta to my findTextArea(window 1, wanted)
     set value of ta to msg
     return (value of ta as text)
   end tell
@@ -390,29 +383,17 @@ end tell
     return lite_osascript(script, timeout=20)
 
 
-def lite_press_send() -> str:
-    script = f'''
-on findTextArea(e)
-  tell application "System Events"
-    try
-      if role of e is "AXTextArea" then return e
-    end try
-    try
-      repeat with child in UI elements of e
-        set found to my findTextArea(child)
-        if found is not missing value then return found
-      end repeat
-    end try
-  end tell
-  return missing value
-end findTextArea
-
-tell application "{LITE_APP_NAME}" to activate
+def lite_press_send(expected: str) -> str:
+    lite_require_origin()
+    script = f'''{ORIGIN_GUARD}{TEXTAREA_HANDLERS}
+set wanted to {applescript_string(expected)}
+tell {APP_TELL} to activate
 delay 0.2
 tell application "System Events"
-  tell process "{LITE_PROCESS_NAME}"
-    set ta to my findTextArea(window 1)
-    if ta is missing value then error "Message field not found"
+  tell {PROCESS_TELL}
+    my requireMessagesOrigin(window 1)
+    if my countTextAreas(window 1, wanted) is not 1 then error "Exact recipient message field must be unique"
+    set ta to my findTextArea(window 1, wanted)
     set focused of ta to true
     delay 0.1
     key code 36 using {{command down}}
@@ -427,19 +408,42 @@ def lite_send(recipient: str, message: str, draft: bool = False) -> dict:
     clicked = lite_click_current_chat_or_error(recipient)
     if not clicked.get("ok"):
         return clicked
-    drafted_value = lite_set_textarea(message)
+    expected = clicked.get("title") or clicked.get("resolved")
+    lite_set_textarea(message, expected)
     if draft:
-        return {"ok": True, "sent": False, "detail": "Message drafted in Google Messages Lite.", "conversation": clicked.get("title"), "preview": message[:80], "drafted": drafted_value[:80]}
-    lite_press_send()
+        return {
+            "ok": True,
+            "sent": False,
+            "detail": "Message drafted in Google Messages Lite.",
+            "conversation": clicked.get("title"),
+        }
+
     def squash(value: str) -> str:
         return re.sub(r"\s+", " ", value.strip())
 
     wanted = squash(message)
+    before = lite_history(recipient, limit=20)
+    baseline_count = sum(
+        1
+        for item in before.get("messages", [])
+        if item.get("direction") == "sent" and squash(item.get("body") or "") == wanted
+    )
+    lite_press_send(expected)
     deadline = _time.time() + 20
     while _time.time() < deadline:
         hist = lite_history(recipient, limit=12)
-        if hist.get("ok") and sent_message_seen(hist.get("messages", []), wanted, squash):
-            return {"ok": True, "sent": True, "detail": "Message sent via Google Messages Lite.", "conversation": clicked.get("title"), "preview": message[:80]}
+        matches = sum(
+            1
+            for item in hist.get("messages", [])
+            if item.get("direction") == "sent" and squash(item.get("body") or "") == wanted
+        )
+        if hist.get("ok") and matches > baseline_count:
+            return {
+                "ok": True,
+                "sent": True,
+                "detail": "Message sent via Google Messages Lite.",
+                "conversation": clicked.get("title"),
+            }
         _time.sleep(1)
     return {"ok": False, "sent": False, "error": "Message was composed/sent-clicked but not verified in Lite history", "conversation": clicked.get("title")}
 

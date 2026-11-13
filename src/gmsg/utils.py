@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+from urllib.parse import urlsplit
 
 
 def js_string(value: str) -> str:
@@ -11,3 +12,27 @@ def js_string(value: str) -> str:
 
 def norm(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
+
+
+def exact_title_match(expected: str, actual: str) -> bool:
+    """Return true only for the same nonempty normalized conversation title."""
+    wanted = norm(expected)
+    return bool(wanted and wanted == norm(actual))
+
+
+def is_messages_url(value: str) -> bool:
+    """Return true only for HTTPS pages on the exact Google Messages host."""
+    try:
+        parsed = urlsplit(value)
+        return (
+            parsed.scheme == "https"
+            and parsed.hostname == "messages.google.com"
+            and parsed.port in {None, 443}
+        )
+    except ValueError:
+        return False
+
+
+def applescript_string(value: str) -> str:
+    """Encode a value as an AppleScript string literal."""
+    return json.dumps(value, ensure_ascii=False)

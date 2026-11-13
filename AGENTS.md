@@ -29,7 +29,7 @@ If browser behavior changes, test manually with:
 ```bash
 gmsg status --json
 gmsg chats --limit 5 --json
-gmsg send --to "<safe test chat>" --text "draft test" --draft --json
+printf '%s' "draft test" | gmsg send --to "<safe test chat>" --draft --json
 ```
 
 Do not run a live send unless the maintainer explicitly asks.

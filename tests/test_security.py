@@ -1,0 +1,50 @@
+import os
+
+import pytest
+
+from gmsg.security import UnsafePathError, harden_private_tree, terminal_safe
+from gmsg.utils import exact_title_match, is_messages_url
+
+
+@pytest.mark.parametrize(
+    ("expected", "actual", "matches"),
+    [
+        ("Test Chat", "test chat", True),
+        ("Test", "Test Chat", False),
+        ("---", "Test Chat", False),
+        ("", "", False),
+    ],
+)
+def test_exact_title_match_rejects_partial_and_empty(expected, actual, matches):
+    assert exact_title_match(expected, actual) is matches
+
+
+@pytest.mark.parametrize(
+    ("url", "allowed"),
+    [
+        ("https://messages.google.com/web/conversations", True),
+        ("https://messages.google.com:443/web", True),
+        ("http://messages.google.com/web", False),
+        ("https://messages.google.com.example.test/web", False),
+        ("https://example.test/?messages.google.com", False),
+    ],
+)
+def test_messages_url_requires_exact_https_origin(url, allowed):
+    assert is_messages_url(url) is allowed
+
+
+def test_terminal_safe_escapes_control_and_format_characters():
+    assert terminal_safe("ok\x1b[31m\u202e") == "ok\\u001b[31m\\u202e"
+
+
+def test_harden_private_tree_rejects_symlink(tmp_path):
+    profile = tmp_path / "profile"
+    profile.mkdir()
+    target = tmp_path / "target"
+    target.write_text("dummy")
+    (profile / "link").symlink_to(target)
+
+    with pytest.raises(UnsafePathError):
+        harden_private_tree(profile)
+
+    assert os.stat(profile).st_mode & 0o777 == 0o700

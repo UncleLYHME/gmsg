@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import getpass
 import sys
 import textwrap
 import time as _time
@@ -9,19 +10,32 @@ import time as _time
 from .backends.chrome import chrome_main
 from .backends.lite import lite_main
 from .backends.playwright import (
-    AUTH_STATE,
+    AUTOMATION_USER_DATA_DIR,
     close_browser,
     cmd_chats,
     cmd_history,
     cmd_send,
     cmd_status,
     get_page,
-    save_auth,
     status_data,
 )
 from .config import AUTH_MODE
 from .routes import route_main
-from .utils import norm
+from .security import UnsafePathError, terminal_safe
+
+
+def read_message(stdin=None) -> str:
+    """Read private message content without placing it in the process arguments."""
+    stream = stdin or sys.stdin
+    if stream.isatty():
+        message = getpass.getpass("Message: ")
+    else:
+        message = stream.read()
+        if message.endswith("\n"):
+            message = message[:-1]
+    if not message.strip():
+        raise ValueError("Message body cannot be empty")
+    return message
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -33,12 +47,11 @@ def build_parser() -> argparse.ArgumentParser:
             Examples:
               gmsg status
               gmsg chats --limit 10 --json
-              gmsg history --to "Alex" --limit 10
-              gmsg send --to "Alex" --text "On my way"
-              gmsg send --to "Alex" --text "Draft test" --draft
+              gmsg history --to "Example Chat" --limit 10
+              gmsg send --to "Example Chat" --draft  (prompts for message)
               gmsg route list
-              gmsg route set partner "Alex"
-              gmsg route resolve family
+              gmsg route set example "Example Chat"
+              gmsg route resolve example
               gmsg pair  (opens browser for QR scan)
         """),
     )
@@ -59,9 +72,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     send_p = sub.add_parser("send", help="Send or draft a message")
     send_p.add_argument("--to", required=True, help="Contact name or phone number")
-    text_grp = send_p.add_mutually_exclusive_group(required=True)
-    text_grp.add_argument("--text", help="Message body")
-    text_grp.add_argument("--message", "-m", dest="text", help="Message body (alias)")
+    send_p.set_defaults(text=None)
+    send_p.add_argument("--text", dest="unsafe_text", help=argparse.SUPPRESS)
+    send_p.add_argument("--message", "-m", dest="unsafe_text", help=argparse.SUPPRESS)
     send_p.add_argument("--draft", action="store_true", help="Compose without sending")
     send_p.add_argument("--json", "-j", action="store_true", help="JSON output")
 
@@ -72,7 +85,7 @@ def build_parser() -> argparse.ArgumentParser:
     route_resolve = route_sub.add_parser("resolve", help="Resolve an alias to a target chat/contact")
     route_resolve.add_argument("alias")
     route_resolve.add_argument("--json", "-j", action="store_true")
-    route_set = route_sub.add_parser("set", help="Set an alias, e.g. gmsg route set partner 'Alex'")
+    route_set = route_sub.add_parser("set", help="Set an alias, e.g. gmsg route set example 'Example Chat'")
     route_set.add_argument("alias")
     route_set.add_argument("target")
     route_set.add_argument("--json", "-j", action="store_true")
@@ -100,8 +113,7 @@ def playwright_main(args, parser: argparse.ArgumentParser) -> int:
             _time.sleep(1)
 
         print("Paired! Saving auth..." if paired else "Timed out. Saving whatever state we have...")
-        save_auth(context)
-        print(f"Auth saved to {AUTH_STATE}")
+        print(f"Browser profile saved to {AUTOMATION_USER_DATA_DIR}")
         close_browser(p, browser, context)
         return 0 if paired else 1
 
@@ -124,7 +136,6 @@ def playwright_main(args, parser: argparse.ArgumentParser) -> int:
         parser.print_help()
         return 2
     finally:
-        save_auth(context)
         close_browser(p, browser, context)
 
 
@@ -132,11 +143,26 @@ def main() -> int:
     parser = build_parser()
     args = parser.parse_args()
 
+    if args.command == "send":
+        if args.unsafe_text is not None:
+            parser.error("message bodies must be provided by hidden prompt or standard input")
+        try:
+            args.text = read_message()
+        except ValueError as exc:
+            parser.error(str(exc))
+
     if args.command == "route":
         if getattr(args, "route_action", None) is None:
             args.route_action = "list"
             args.json = False
-        return route_main(args)
+        try:
+            return route_main(args)
+        except UnsafePathError:
+            print("gmsg: local route storage failed safety checks", file=sys.stderr)
+            return 1
+        except (OSError, RuntimeError, ValueError) as exc:
+            print(f"gmsg: {terminal_safe(exc)}", file=sys.stderr)
+            return 1
 
     if AUTH_MODE == "chrome":
         return chrome_main(args)

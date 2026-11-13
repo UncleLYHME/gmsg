@@ -8,35 +8,34 @@ This project is early and sharp-edged. It automates a browser session, so treat 
 
 - `gmsg status` checks whether Messages for Web looks usable.
 - `gmsg chats --limit 20` lists visible conversations.
-- `gmsg history --to "Alex" --limit 10` reads recent messages from a conversation.
-- `gmsg send --to "Alex" --text "On my way"` sends a message.
-- `gmsg send --to "Alex" --text "Draft only" --draft` composes without sending.
-- `gmsg route set partner "Alex"` stores local aliases in `~/.config/gmsg/routes.json`.
+- `gmsg history --to "Example Chat" --limit 10` reads recent messages from a conversation.
+- `gmsg send --to "Example Chat"` securely prompts for a message and sends it.
+- `gmsg send --to "Example Chat" --draft` securely prompts and composes without sending.
+- `gmsg route set example "Example Chat"` stores local aliases in `~/.config/gmsg/routes.json`.
 
 ## Requirements
 
 - Python 3.14.7
-- Google Chrome, if using the `chrome`, `automation`, or `cdp` backends
-- macOS, for the default `lite` backend and the `chrome` AppleScript backend
+- Google Chrome, if using the `chrome` or `automation` backends
+- macOS, for the `lite` and `chrome` backends
 - A phone paired with Google Messages for Web: <https://messages.google.com/web>
 
 Backend support:
 
 | Backend | Platform | Install extras | Notes |
 |---|---|---|---|
-| `lite` | macOS | none | Default. Drives a lightweight Google Messages app wrapper via Accessibility. |
+| `lite` | macOS | none | Requires the wrapper's exact bundle identifier and exposed current web URL. |
 | `chrome` | macOS | none | Drives normal Google Chrome via AppleScript. |
-| `automation` | macOS/Linux/Windows-ish | `.[playwright]` | Uses Playwright with an isolated browser profile. |
-| `cdp` | macOS/Linux/Windows-ish | `.[playwright]` | Attaches to Chrome through a remote debugging port. |
+| `automation` | macOS/Linux | `.[playwright]` | Uses Playwright with an isolated browser profile. |
 
-The default is `GMSG_AUTH_MODE=lite`. If you do not have a Google Messages Lite wrapper app, use `chrome` first.
+The default is `GMSG_AUTH_MODE=chrome`. CDP attachment is intentionally unsupported because a loopback debugging port cannot authenticate the controlling process or browser profile.
 
 ## Install from source
 
 Clone the repo, create a virtual environment, and install the CLI:
 
 ```bash
-git clone https://github.com/<owner>/gmsg.git
+git clone https://github.com/OWNER/gmsg.git
 cd gmsg
 python3 -m venv .venv
 source .venv/bin/activate
@@ -94,28 +93,15 @@ gmsg status --json
 gmsg chats --limit 5
 ```
 
-### Option C: Chrome DevTools Protocol
+### Option C: Google Messages Lite wrapper
 
-Use this if you want `gmsg` to attach to a Chrome instance with remote debugging enabled.
+Lite mode targets the wrapper by its exact macOS bundle identifier, not its mutable app or process name. The wrapper must expose its current URL through the `AXURL` or `AXDocument` Accessibility attribute so `gmsg` can require the exact `https://messages.google.com` origin before every sensitive action.
 
-```bash
-export GMSG_AUTH_MODE=cdp
-export GMSG_CDP_PORT=9222
-gmsg status
-```
-
-If Chrome is not already listening on that port, `gmsg` tries to launch it with `--remote-debugging-port`.
-
-### Option D: Google Messages Lite wrapper
-
-The default `lite` backend expects a macOS app named `Google Messages Lite` with process name `pake-googlemessageslite`.
-
-Override those if your wrapper differs:
+Find the bundle identifier from the installed app's metadata, then configure it explicitly:
 
 ```bash
 export GMSG_AUTH_MODE=lite
-export GMSG_LITE_APP_NAME="Google Messages Lite"
-export GMSG_LITE_PROCESS_NAME="pake-googlemessageslite"
+export GMSG_LITE_BUNDLE_ID="com.example.google-messages-wrapper"
 gmsg status
 ```
 
@@ -124,11 +110,16 @@ gmsg status
 ```bash
 gmsg status
 gmsg chats --limit 10 --json
-gmsg history --to "Alex" --limit 10
-gmsg send --to "Alex" --text "On my way"
-gmsg send --to "Alex" --text "Draft test" --draft
-gmsg route set partner "Alex"
-gmsg route resolve partner
+gmsg history --to "Example Chat" --limit 10
+gmsg send --to "Example Chat" --draft
+gmsg route set example "Example Chat"
+gmsg route resolve example
+```
+
+Message bodies are never accepted as command-line arguments. At a terminal, `gmsg send` prompts without echo. For non-interactive use, provide the body on standard input:
+
+```bash
+printf '%s' "$MESSAGE" | gmsg send --to "Example Chat" --draft --json
 ```
 
 ## Safer test flow
@@ -137,14 +128,14 @@ Before sending anything live, use drafts:
 
 ```bash
 gmsg chats --limit 10
-gmsg history --to "Alex" --limit 5
-gmsg send --to "Alex" --text "draft route test" --draft --json
+gmsg history --to "Example Chat" --limit 5
+gmsg send --to "Example Chat" --draft --json
 ```
 
 Only send live after the draft lands in the correct conversation:
 
 ```bash
-gmsg send --to "Alex" --text "Hello from gmsg" --json
+gmsg send --to "Example Chat" --json
 ```
 
 ## Route aliases
@@ -152,11 +143,11 @@ gmsg send --to "Alex" --text "Hello from gmsg" --json
 Aliases are local shortcuts. They are stored in `~/.config/gmsg/routes.json` unless `GMSG_ROUTES_PATH` is set.
 
 ```bash
-gmsg route set partner "Alex"
-gmsg route resolve partner
-gmsg send --to partner --text "Draft only" --draft
+gmsg route set example "Example Chat"
+gmsg route resolve example
+gmsg send --to example --draft
 gmsg route list
-gmsg route remove partner
+gmsg route remove example
 ```
 
 Aliases are not stable Google conversation IDs. If Google Messages changes the displayed conversation title, update the alias.
@@ -167,13 +158,11 @@ Environment variables:
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `GMSG_AUTH_MODE` | `lite` | Browser backend: `lite`, `chrome`, `automation`, or `cdp`. |
+| `GMSG_AUTH_MODE` | `chrome` | Browser backend: `chrome`, `automation`, or `lite`. Unknown values fail closed. |
 | `GMSG_ROUTES_PATH` | `~/.config/gmsg/routes.json` | Alias route file. |
 | `GMSG_USER_DATA_DIR` | `~/.config/gmsg/chrome-profile` | Isolated browser profile for automation mode. |
 | `GMSG_PROFILE_DIRECTORY` | `Default` | Chrome profile directory. |
-| `GMSG_CDP_PORT` | `9222` | Chrome DevTools Protocol port for CDP mode. |
-| `GMSG_LITE_APP_NAME` | `Google Messages Lite` | macOS Lite wrapper app name. |
-| `GMSG_LITE_PROCESS_NAME` | `pake-googlemessageslite` | macOS Lite wrapper process name. |
+| `GMSG_LITE_BUNDLE_ID` | none | Required exact macOS bundle identifier for Lite mode. |
 
 ## Troubleshooting
 
@@ -211,7 +200,7 @@ Use the exact title from `gmsg chats`, then test with `--draft`:
 
 ```bash
 gmsg chats --limit 20
-gmsg send --to "Exact Chat Title" --text "draft test" --draft --json
+gmsg send --to "Exact Chat Title" --draft --json
 ```
 
 If you use route aliases, update the alias after verifying the correct title.
@@ -228,8 +217,11 @@ playwright install chromium
 ## Safety notes
 
 - Prefer `--draft` when testing routes.
+- Message bodies come from a hidden prompt or standard input, never process arguments.
 - Verify the target conversation with `history` before first live send.
-- Route aliases are local convenience only. They are not stable IDs from Google.
+- Conversation selection requires one exact normalized displayed title; ambiguous and partial matches fail closed.
+- Route aliases and browser profiles are owner-only local state; symlinks and unsafe ownership fail closed.
+- Chrome is targeted by its fixed bundle identifier, and every browser action rechecks the exact Messages origin.
 - Browser DOM selectors can break when Google changes Messages for Web.
 - Do not put phone numbers, private chat names, auth state, screenshots, or local browser profiles in git.
 
@@ -238,12 +230,14 @@ playwright install chromium
 ```text
 src/gmsg/cli.py                 # argument parsing and backend dispatch
 src/gmsg/config.py              # environment-backed runtime settings
+src/gmsg/security.py            # owner-only local state and terminal-safe output
 src/gmsg/routes.py              # local route alias storage
 src/gmsg/utils.py               # shared normalization / JSON helpers
 src/gmsg/backends/common.py     # helpers shared by backends (aria parsing, CLI output)
 src/gmsg/backends/chrome.py     # macOS Chrome + AppleScript backend
-src/gmsg/backends/lite.py       # macOS Google Messages Lite accessibility backend
-src/gmsg/backends/playwright.py # Playwright / CDP backend
+src/gmsg/backends/lite.py       # Google Messages Lite accessibility behavior
+src/gmsg/backends/lite_macos.py # Lite bundle identity and exact-origin checks
+src/gmsg/backends/playwright.py # Playwright isolated-profile backend
 ```
 
 ## Development

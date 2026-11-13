@@ -7,36 +7,49 @@ import re
 import subprocess
 import time as _time
 
-from ..config import MESSAGES_URL, PROFILE_DIRECTORY
-from ..utils import js_string
-from .common import aria_direction, aria_timestamp, run_app_backend, sent_message_seen
+from ..config import CHROME_BUNDLE_ID, MESSAGES_ORIGIN, MESSAGES_URL, PROFILE_DIRECTORY
+from ..routes import resolve_route
+from ..utils import is_messages_url, js_string
+from .common import aria_direction, aria_timestamp, run_app_backend
+
 
 def run_osascript(script: str, timeout: int = 30) -> str:
-    return subprocess.check_output(["osascript", "-e", script], text=True, timeout=timeout).strip()
+    return subprocess.check_output(
+        ["/usr/bin/osascript"],
+        input=script,
+        text=True,
+        timeout=timeout,
+    ).strip()
 
 
 def chrome_running() -> bool:
     try:
-        out = run_osascript('application "Google Chrome" is running', timeout=5)
+        out = run_osascript(f'application id "{CHROME_BUNDLE_ID}" is running', timeout=5)
         return out.lower() == "true"
     except Exception:
         return False
 
 
 def open_chrome_messages() -> None:
-    subprocess.run(["open", "-a", "Google Chrome", MESSAGES_URL], check=False)
+    subprocess.run(["/usr/bin/open", "-b", CHROME_BUNDLE_ID, MESSAGES_URL], check=False)
 
 
 def chrome_js(js: str, timeout: int = 30) -> str:
     encoded = base64.b64encode(js.encode("utf-8")).decode("ascii")
     safe_js = (
         "(() => {"
+        f"if (location.origin !== {js_string(MESSAGES_ORIGIN)}) "
+        "throw new Error('Refusing JavaScript outside the exact Google Messages origin');"
         f"const b = atob('{encoded}');"
         "const bytes = Uint8Array.from(b, c => c.charCodeAt(0));"
         "return eval(new TextDecoder('utf-8').decode(bytes));"
         "})()"
     )
-    script = 'tell application "Google Chrome" to tell active tab of front window to execute javascript ' + json.dumps(safe_js)
+    script = (
+        f'tell application id "{CHROME_BUNDLE_ID}" '
+        "to tell active tab of front window to execute javascript "
+        + json.dumps(safe_js)
+    )
     return run_osascript(script, timeout=timeout)
 
 
@@ -45,12 +58,19 @@ def ensure_chrome_messages() -> None:
         open_chrome_messages()
     else:
         try:
-            has_window = run_osascript('tell application "Google Chrome" to count windows', timeout=5)
+            has_window = run_osascript(
+                f'tell application id "{CHROME_BUNDLE_ID}" to count windows',
+                timeout=5,
+            )
             if int(has_window or "0") == 0:
                 open_chrome_messages()
             else:
-                url = run_osascript('tell application "Google Chrome" to get URL of active tab of front window', timeout=5)
-                if "messages.google.com" not in url:
+                url = run_osascript(
+                    f'tell application id "{CHROME_BUNDLE_ID}" '
+                    "to get URL of active tab of front window",
+                    timeout=5,
+                )
+                if not is_messages_url(url):
                     open_chrome_messages()
         except Exception:
             open_chrome_messages()
@@ -59,8 +79,8 @@ def ensure_chrome_messages() -> None:
     last = ""
     while _time.time() < deadline:
         try:
-            last = chrome_js("location.href + '\\n' + document.title", timeout=5)
-            if "messages.google.com" in last:
+            last = chrome_js("location.href", timeout=5)
+            if is_messages_url(last):
                 return
         except Exception as exc:
             last = str(exc)
@@ -78,6 +98,8 @@ def chrome_status_data() -> dict:
       account: (document.querySelector('a[aria-label^="Google Account"]') || {}).getAttribute?.('aria-label') || ''
     })""", timeout=10)
     data = json.loads(raw)
+    if not is_messages_url(data.get("url", "")):
+        raise RuntimeError("Chrome active tab left the exact Google Messages origin")
     on_welcome = "/welcome" in data.get("url", "") or "Welcome to Google Messages" in data.get("body", "")
     paired = data.get("conversation_count", 0) > 0 and not on_welcome
     return {
@@ -114,25 +136,35 @@ def chrome_list_chats(limit: int) -> list[dict]:
 
 def chrome_click_chat(recipient: str) -> dict:
     chrome_require_paired()
+    recipient = resolve_route(recipient)
     js = rf"""(() => {{
       const norm = s => (s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
       const target = norm({js_string(recipient)});
-      const currentBox = document.querySelector('textarea[aria-label^="Type an RCS message to"]');
-      const currentLabel = currentBox ? currentBox.getAttribute('aria-label') || '' : '';
-      const currentTitle = currentLabel.replace(/^Type an RCS message to\s*/, '').trim();
-      if (currentTitle && target && (norm(currentTitle) === target || norm(currentTitle).includes(target) || target.includes(norm(currentTitle)))) {{
+      if (!target) return JSON.stringify({{ok:false, error:'Recipient must contain a letter or number'}});
+      const currentBoxes = Array.from(document.querySelectorAll('textarea[aria-label^="Type an RCS message to"], textarea[aria-label^="Type an SMS message to"]')).filter(box => {{
+        const rect = box.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0;
+      }});
+      const currentMatches = currentBoxes.filter(box => norm((box.getAttribute('aria-label') || '').replace(/^Type an (?:RCS|SMS) message to\s*/, '')) === target);
+      if (currentMatches.length > 1) return JSON.stringify({{ok:false, error:'Current conversation title is ambiguous'}});
+      if (currentMatches.length === 1) {{
+        const currentTitle = (currentMatches[0].getAttribute('aria-label') || '').replace(/^Type an (?:RCS|SMS) message to\s*/, '').trim();
         return JSON.stringify({{ok:true, title:currentTitle, alreadyOpen:true}});
       }}
-      const links = Array.from(document.querySelectorAll('a[role="option"]'));
-      let exact = null, fuzzy = null;
-      for (const link of links) {{
+      const links = Array.from(document.querySelectorAll('a[role="option"]')).filter(link => {{
+        const rect = link.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0;
+      }});
+      const matches = links.filter(link => {{
         const title = (link.innerText || '').trim().split('\\n')[0] || '';
-        const n = norm(title);
-        if (title === {js_string(recipient)} || n === target) {{ exact = link; break; }}
-        if (!fuzzy && target && (n.includes(target) || target.includes(n))) fuzzy = link;
-      }}
-      const found = exact || fuzzy;
-      if (!found) return JSON.stringify({{ok:false, error:'Conversation not found: {recipient}', seen:links.slice(0,20).map(a=>(a.innerText||'').trim().split('\\n')[0])}});
+        return norm(title) === target;
+      }});
+      if (matches.length !== 1) return JSON.stringify({{
+        ok:false,
+        error: matches.length ? 'Conversation title is ambiguous' : 'Conversation not found',
+        seen:links.slice(0,20).map(a=>(a.innerText||'').trim().split('\\n')[0])
+      }});
+      const found = matches[0];
       const title = (found.innerText || '').trim().split('\\n')[0] || '';
       found.click();
       return JSON.stringify({{ok:true, title, alreadyOpen:false}});
@@ -146,16 +178,19 @@ def chrome_click_chat(recipient: str) -> dict:
     while _time.time() < deadline:
         ready_raw = chrome_js(f"""(() => {{
           const norm = s => (s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-          const box = document.querySelector('textarea[aria-label^="Type an RCS message to"]');
-          const label = box ? box.getAttribute('aria-label') || '' : '';
           const wanted = norm({js_string(expected)});
-          return JSON.stringify({{ready: !!box && (!wanted || norm(label).includes(wanted) || wanted.includes(norm(label.replace(/^Type an RCS message to\\s*/, '')))), label}});
+          const boxes = Array.from(document.querySelectorAll('textarea[aria-label^="Type an RCS message to"], textarea[aria-label^="Type an SMS message to"]')).filter(box => {{
+            const rect = box.getBoundingClientRect();
+            const actual = norm((box.getAttribute('aria-label') || '').replace(/^Type an (?:RCS|SMS) message to\\s*/, ''));
+            return rect.width > 0 && rect.height > 0 && !!wanted && actual === wanted;
+          }});
+          return JSON.stringify({{ready: boxes.length === 1, count: boxes.length}});
         }})()""", timeout=5)
         ready = json.loads(ready_raw)
         if ready.get("ready"):
             return result
         _time.sleep(0.2)
-    return result
+    return {"ok": False, "error": "Selected conversation did not become exact and ready"}
 
 
 def chrome_history(recipient: str, limit: int = 20) -> dict:
@@ -192,9 +227,17 @@ def chrome_send(recipient: str, message: str, draft: bool = False) -> dict:
     clicked = chrome_click_chat(recipient)
     if not clicked.get("ok"):
         return clicked
-    js = f"""(() => {{
-      const box = document.querySelector('textarea');
-      if (!box) return JSON.stringify({{ok:false,error:'Message field not found'}});
+    js = rf"""(() => {{
+      const norm = s => (s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+      const expected = norm({js_string(clicked.get('title') or recipient)});
+      const boxes = Array.from(document.querySelectorAll('textarea[aria-label^="Type an RCS message to"], textarea[aria-label^="Type an SMS message to"]'));
+      const matches = boxes.filter(box => {{
+        const rect = box.getBoundingClientRect();
+        const actual = norm((box.getAttribute('aria-label') || '').replace(/^Type an (?:RCS|SMS) message to\s*/, ''));
+        return rect.width > 0 && rect.height > 0 && actual === expected;
+      }});
+      if (matches.length !== 1) return JSON.stringify({{ok:false,error:'Exact recipient composer not found'}});
+      const box = matches[0];
       box.focus();
       const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
       setter.call(box, {js_string(message)});
@@ -206,7 +249,7 @@ def chrome_send(recipient: str, message: str, draft: bool = False) -> dict:
     if not drafted.get("ok"):
         return drafted
     if draft:
-        return {"ok": True, "sent": False, "detail": "Message drafted.", "conversation": clicked.get("title"), "preview": message[:80]}
+        return {"ok": True, "sent": False, "detail": "Message drafted.", "conversation": clicked.get("title")}
 
     def normalize_message_text(value: str) -> str:
         # Google Messages aria text can normalize NBSPs, narrow spaces, and emoji
@@ -216,24 +259,30 @@ def chrome_send(recipient: str, message: str, draft: bool = False) -> dict:
 
     wanted = normalize_message_text(message)
 
+    baseline = chrome_history(recipient, limit=20)
+    baseline_count = sum(
+        1
+        for item in baseline.get("messages", [])
+        if item.get("direction") == "sent" and normalize_message_text(item.get("body") or "") == wanted
+    )
+
     def verify_sent() -> bool:
         deadline = _time.time() + 20
         while _time.time() < deadline:
             verify = chrome_history(recipient, limit=12)
-            if verify.get("ok") and sent_message_seen(verify.get("messages", []), wanted, normalize_message_text):
+            matches = sum(
+                1
+                for item in verify.get("messages", [])
+                if item.get("direction") == "sent"
+                and normalize_message_text(item.get("body") or "") == wanted
+            )
+            if verify.get("ok") and matches > baseline_count:
                 return True
             _time.sleep(1)
         return False
 
-    # Google Messages sends the current draft with Cmd+Return. Plain Return now
-    # inserts/does nothing in some composer states, which caused false failures.
-    run_osascript('tell application "Google Chrome" to set visible of front window to true\ntell application "Google Chrome" to activate\ndelay 0.2\ntell application "System Events" to key code 36 using command down', timeout=10)
-    if verify_sent():
-        return {"ok": True, "sent": True, "detail": "Message sent.", "conversation": clicked.get("title"), "preview": message[:80]}
-
-    # Google Messages sometimes ignores the Return key even after the textarea is focused.
-    # Clicking the explicit send button used to be a false positive, so keep it as a
-    # verified fallback only: click, then require the exact message to appear in history.
+    # Click an explicit send control within the verified origin, then require a
+    # new exact outgoing message before claiming success.
     click_raw = chrome_js("""(() => {
       const buttons = Array.from(document.querySelectorAll('button[data-e2e-send-text-button], button[aria-label="Send RCS message"], button[aria-label="Send SMS"]'));
       const button = buttons.find(b => {
@@ -246,7 +295,7 @@ def chrome_send(recipient: str, message: str, draft: bool = False) -> dict:
     })()""", timeout=10)
     clicked_button = json.loads(click_raw)
     if clicked_button.get("ok") and verify_sent():
-        return {"ok": True, "sent": True, "detail": "Message sent.", "conversation": clicked.get("title"), "preview": message[:80], "fallback": "send-button"}
+        return {"ok": True, "sent": True, "detail": "Message sent.", "conversation": clicked.get("title")}
 
     return {"ok": False, "sent": False, "error": clicked_button.get("error") or "Message was composed but not verified as sent", "conversation": clicked.get("title")}
 

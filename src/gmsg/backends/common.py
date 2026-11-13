@@ -6,6 +6,8 @@ import re
 import sys
 from collections.abc import Callable
 
+from ..security import terminal_safe
+
 # Status text Google Messages appends to a message's aria-label.
 MESSAGE_SUFFIX_RE = r"\. Received on.*$|\. Sent on.*$|\. Read\..*$|\. Delivered\..*$|\. Pending.*$"
 _TIMESTAMP_RE = re.compile(r"(?:Sent|Received|Read|Delivered)\s+on\s+(.*?)(?:\.|$)")
@@ -23,32 +25,21 @@ def aria_timestamp(aria: str) -> str:
     return match.group(1).strip() if match else ""
 
 
-def sent_message_seen(messages: list[dict], wanted: str, normalize: Callable[[str], str]) -> bool:
-    """True if a sent message in ``messages`` matches the normalized ``wanted`` text."""
-    for msg in reversed(messages):
-        if msg.get("direction") != "sent":
-            continue
-        body = normalize(msg.get("body") or "")
-        if body == wanted or wanted in body or body in wanted:
-            return True
-    return False
-
-
 def print_json(data) -> None:
     print(json.dumps(data, ensure_ascii=False))
 
 
 def print_error(message: str) -> None:
-    print(f"gmsg: {message}", file=sys.stderr)
+    print(f"gmsg: {terminal_safe(message)}", file=sys.stderr)
 
 
 def print_chats(chats: list[dict]) -> None:
     for c in chats:
-        preview = c.get("preview", "")
+        preview = terminal_safe(c.get("preview", ""))
         if len(preview) > 120:
             preview = preview[:117] + "..."
         extra = f" — {preview}" if preview else ""
-        print(f"{c['index']}. {c['title']}{extra}")
+        print(f"{terminal_safe(c['index'])}. {terminal_safe(c['title'])}{extra}")
 
 
 def print_history(result: dict, args) -> int:
@@ -58,11 +49,12 @@ def print_history(result: dict, args) -> int:
     if not result.get("ok"):
         print_error(result.get("error", "unknown error"))
         return 1
-    print(f"Conversation: {result.get('conversation') or args.to}\n")
+    print(f"Conversation: {terminal_safe(result.get('conversation') or args.to)}\n")
     for msg in reversed(result.get("messages", [])):
         prefix = "→" if msg["direction"] == "received" else "←"
-        ts = f" ({msg['timestamp']})" if msg["timestamp"] else ""
-        print(f"  {prefix} {msg['body'][:200]}{ts}")
+        timestamp = terminal_safe(msg["timestamp"])
+        ts = f" ({timestamp})" if timestamp else ""
+        print(f"  {prefix} {terminal_safe(msg['body'][:200])}{ts}")
     return 0
 
 
@@ -112,7 +104,7 @@ def run_app_backend(
                 print_json(result)
             elif result.get("ok"):
                 verb = "prepared" if args.draft else "sent"
-                print(f"Message {verb}: {result.get('preview', '')}".rstrip())
+                print(f"Message {verb}.")
             else:
                 print_error(result.get("error", "unknown error"))
                 return 1
