@@ -10,7 +10,7 @@ import time as _time
 from ..config import CHROME_BUNDLE_ID, MESSAGES_ORIGIN, MESSAGES_URL, PROFILE_DIRECTORY
 from ..routes import resolve_route
 from ..utils import is_messages_url, js_string
-from .common import aria_direction, aria_timestamp, run_app_backend
+from .common import aria_direction, aria_timestamp, has_new_exact_sent_message, run_app_backend
 
 
 def run_osascript(script: str, timeout: int = 30) -> str:
@@ -260,23 +260,20 @@ def chrome_send(recipient: str, message: str, draft: bool = False) -> dict:
     wanted = normalize_message_text(message)
 
     baseline = chrome_history(recipient, limit=20)
-    baseline_count = sum(
-        1
-        for item in baseline.get("messages", [])
-        if item.get("direction") == "sent" and normalize_message_text(item.get("body") or "") == wanted
-    )
+    if not baseline.get("ok"):
+        return {"ok": False, "sent": False, "error": "Unable to capture send-verification baseline"}
+    baseline_messages = baseline.get("messages", [])
 
     def verify_sent() -> bool:
         deadline = _time.time() + 20
         while _time.time() < deadline:
-            verify = chrome_history(recipient, limit=12)
-            matches = sum(
-                1
-                for item in verify.get("messages", [])
-                if item.get("direction") == "sent"
-                and normalize_message_text(item.get("body") or "") == wanted
-            )
-            if verify.get("ok") and matches > baseline_count:
+            verify = chrome_history(recipient, limit=20)
+            if verify.get("ok") and has_new_exact_sent_message(
+                baseline_messages,
+                verify.get("messages", []),
+                wanted,
+                normalize_message_text,
+            ):
                 return True
             _time.sleep(1)
         return False

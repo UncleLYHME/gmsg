@@ -17,6 +17,33 @@ def test_aria_direction_and_timestamp():
     assert common.aria_timestamp("no stamp") == ""
 
 
+def test_new_exact_sent_message_requires_sequence_extension():
+    before = [
+        {"direction": "sent", "body": "Earlier", "timestamp": "9:00 AM"},
+        {"direction": "received", "body": "Reply", "timestamp": "9:01 AM"},
+    ]
+    after = [
+        *before,
+        {"direction": "sent", "body": "Exact body", "timestamp": "9:02 AM"},
+    ]
+    assert common.has_new_exact_sent_message(before, after, "exact body", str.lower)
+    assert not common.has_new_exact_sent_message(before, before, "earlier", str.lower)
+    assert not common.has_new_exact_sent_message(before, after, "exact", str.lower)
+
+
+def test_new_exact_sent_message_accepts_a_sliding_history_window():
+    before = [
+        {"direction": "sent", "body": f"message {index}", "timestamp": str(index)}
+        for index in range(20)
+    ]
+    after = [
+        *before[2:],
+        {"direction": "received", "body": "new reply", "timestamp": "20"},
+        {"direction": "sent", "body": "wanted", "timestamp": "21"},
+    ]
+    assert common.has_new_exact_sent_message(before, after, "wanted", str.lower)
+
+
 def backend(**overrides):
     calls = {"open": 0, "send": []}
     def open_app():

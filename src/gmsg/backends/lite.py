@@ -7,7 +7,7 @@ import time as _time
 from ..config import LITE_BUNDLE_ID
 from ..routes import resolve_route
 from ..utils import applescript_string, exact_title_match, norm
-from .common import aria_timestamp, run_app_backend
+from .common import aria_timestamp, has_new_exact_sent_message, run_app_backend
 from .lite_macos import (
     APP_TELL,
     ORIGIN_GUARD,
@@ -423,21 +423,19 @@ def lite_send(recipient: str, message: str, draft: bool = False) -> dict:
 
     wanted = squash(message)
     before = lite_history(recipient, limit=20)
-    baseline_count = sum(
-        1
-        for item in before.get("messages", [])
-        if item.get("direction") == "sent" and squash(item.get("body") or "") == wanted
-    )
+    if not before.get("ok"):
+        return {"ok": False, "sent": False, "error": "Unable to capture send-verification baseline"}
+    baseline_messages = before.get("messages", [])
     lite_press_send(expected)
     deadline = _time.time() + 20
     while _time.time() < deadline:
-        hist = lite_history(recipient, limit=12)
-        matches = sum(
-            1
-            for item in hist.get("messages", [])
-            if item.get("direction") == "sent" and squash(item.get("body") or "") == wanted
-        )
-        if hist.get("ok") and matches > baseline_count:
+        hist = lite_history(recipient, limit=20)
+        if hist.get("ok") and has_new_exact_sent_message(
+            baseline_messages,
+            hist.get("messages", []),
+            wanted,
+            squash,
+        ):
             return {
                 "ok": True,
                 "sent": True,

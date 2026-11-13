@@ -14,6 +14,9 @@ class UnsafePathError(RuntimeError):
     """Raised when local state is not owned and protected as expected."""
 
 
+_CHROME_RUNTIME_SYMLINKS = {"SingletonCookie", "SingletonLock", "SingletonSocket"}
+
+
 def terminal_safe(value: object) -> str:
     """Escape control and format characters before plain terminal output."""
     out: list[str] = []
@@ -127,6 +130,14 @@ def harden_private_tree(path: Path) -> Path:
         for name in [*directories, *files]:
             child = directory_path / name
             info = os.lstat(child)
+            is_chrome_runtime_link = (
+                directory_path == root
+                and name in _CHROME_RUNTIME_SYMLINKS
+                and stat.S_ISLNK(info.st_mode)
+                and info.st_uid == os.getuid()
+            )
+            if is_chrome_runtime_link:
+                continue
             if stat.S_ISLNK(info.st_mode) or info.st_uid != os.getuid():
                 raise UnsafePathError(f"Unsafe entry in local state tree: {child}")
             if stat.S_ISDIR(info.st_mode):

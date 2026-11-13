@@ -48,3 +48,15 @@ def test_harden_private_tree_rejects_symlink(tmp_path):
         harden_private_tree(profile)
 
     assert os.stat(profile).st_mode & 0o777 == 0o700
+
+
+def test_harden_private_tree_allows_owned_chrome_runtime_symlinks(tmp_path):
+    profile = tmp_path / "profile"
+    profile.mkdir()
+    target = tmp_path / "runtime-target"
+    target.write_text("runtime")
+    for name in ("SingletonCookie", "SingletonLock", "SingletonSocket"):
+        (profile / name).symlink_to(target)
+
+    assert harden_private_tree(profile) == profile
+    assert target.read_text() == "runtime"

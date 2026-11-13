@@ -25,6 +25,43 @@ def aria_timestamp(aria: str) -> str:
     return match.group(1).strip() if match else ""
 
 
+def has_new_exact_sent_message(
+    before: list[dict],
+    after: list[dict],
+    wanted: str,
+    normalize: Callable[[str], str],
+) -> bool:
+    """Require an exact sent tail that extends the prior message sequence."""
+    if not after:
+        return False
+
+    latest = after[-1]
+    if latest.get("direction") != "sent" or normalize(latest.get("body") or "") != wanted:
+        return False
+
+    def keys(messages: list[dict]) -> list[tuple[str, str, str]]:
+        return [
+            (
+                str(message.get("direction") or ""),
+                normalize(message.get("body") or ""),
+                str(message.get("timestamp") or ""),
+            )
+            for message in messages
+        ]
+
+    before_keys = keys(before)
+    after_keys = keys(after)
+    if not before_keys:
+        return True
+    if before_keys == after_keys:
+        return False
+
+    for overlap in range(min(len(before_keys), len(after_keys)), 0, -1):
+        if before_keys[-overlap:] == after_keys[:overlap] and len(after_keys) > overlap:
+            return True
+    return False
+
+
 def print_json(data) -> None:
     print(json.dumps(data, ensure_ascii=False))
 
