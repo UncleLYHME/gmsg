@@ -136,6 +136,19 @@ def harden_private_tree(path: Path) -> Path:
                 and stat.S_ISLNK(info.st_mode)
                 and info.st_uid == os.getuid()
             )
+            if (
+                directory_path == root
+                and name == "RunningChromeVersion"
+                and stat.S_ISLNK(info.st_mode)
+                and info.st_uid == os.getuid()
+            ):
+                link_target = os.readlink(child)
+                is_chrome_runtime_link = bool(
+                    link_target
+                    and link_target not in {".", ".."}
+                    and "/" not in link_target
+                    and "\\" not in link_target
+                )
             if is_chrome_runtime_link:
                 continue
             if stat.S_ISLNK(info.st_mode) or info.st_uid != os.getuid():

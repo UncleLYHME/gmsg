@@ -44,6 +44,18 @@ def test_new_exact_sent_message_accepts_a_sliding_history_window():
     assert common.has_new_exact_sent_message(before, after, "wanted", str.lower)
 
 
+def test_new_exact_sent_message_allows_a_later_reply():
+    before = [
+        {"direction": "received", "body": "Earlier", "timestamp": "9:00 AM"},
+    ]
+    after = [
+        *before,
+        {"direction": "sent", "body": "Wanted", "timestamp": "9:01 AM"},
+        {"direction": "received", "body": "Quick reply", "timestamp": "9:02 AM"},
+    ]
+    assert common.has_new_exact_sent_message(before, after, "wanted", str.lower)
+
+
 def backend(**overrides):
     calls = {"open": 0, "send": []}
     def open_app():

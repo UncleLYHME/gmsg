@@ -31,12 +31,8 @@ def has_new_exact_sent_message(
     wanted: str,
     normalize: Callable[[str], str],
 ) -> bool:
-    """Require an exact sent tail that extends the prior message sequence."""
+    """Require an exact sent item in the extension of the prior sequence."""
     if not after:
-        return False
-
-    latest = after[-1]
-    if latest.get("direction") != "sent" or normalize(latest.get("body") or "") != wanted:
         return False
 
     def keys(messages: list[dict]) -> list[tuple[str, str, str]]:
@@ -51,15 +47,23 @@ def has_new_exact_sent_message(
 
     before_keys = keys(before)
     after_keys = keys(after)
-    if not before_keys:
-        return True
     if before_keys == after_keys:
         return False
 
-    for overlap in range(min(len(before_keys), len(after_keys)), 0, -1):
-        if before_keys[-overlap:] == after_keys[:overlap] and len(after_keys) > overlap:
-            return True
-    return False
+    overlap = 0
+    if before_keys:
+        for size in range(min(len(before_keys), len(after_keys)), 0, -1):
+            if before_keys[-size:] == after_keys[:size] and len(after_keys) > size:
+                overlap = size
+                break
+        if overlap == 0:
+            return False
+
+    return any(
+        message.get("direction") == "sent"
+        and normalize(message.get("body") or "") == wanted
+        for message in after[overlap:]
+    )
 
 
 def print_json(data) -> None:

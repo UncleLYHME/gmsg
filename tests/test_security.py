@@ -57,6 +57,16 @@ def test_harden_private_tree_allows_owned_chrome_runtime_symlinks(tmp_path):
     target.write_text("runtime")
     for name in ("SingletonCookie", "SingletonLock", "SingletonSocket"):
         (profile / name).symlink_to(target)
+    (profile / "RunningChromeVersion").symlink_to("134.0.6998.89")
 
     assert harden_private_tree(profile) == profile
     assert target.read_text() == "runtime"
+
+
+def test_harden_private_tree_rejects_running_version_path_redirect(tmp_path):
+    profile = tmp_path / "profile"
+    profile.mkdir()
+    (profile / "RunningChromeVersion").symlink_to("../outside")
+
+    with pytest.raises(UnsafePathError):
+        harden_private_tree(profile)

@@ -156,16 +156,16 @@ def chrome_click_chat(recipient: str) -> dict:
         return rect.width > 0 && rect.height > 0;
       }});
       const matches = links.filter(link => {{
-        const title = (link.innerText || '').trim().split('\\n')[0] || '';
+        const title = (link.innerText || '').trim().split(/\n/)[0] || '';
         return norm(title) === target;
       }});
       if (matches.length !== 1) return JSON.stringify({{
         ok:false,
         error: matches.length ? 'Conversation title is ambiguous' : 'Conversation not found',
-        seen:links.slice(0,20).map(a=>(a.innerText||'').trim().split('\\n')[0])
+        seen:links.slice(0,20).map(a=>(a.innerText||'').trim().split(/\n/)[0])
       }});
       const found = matches[0];
-      const title = (found.innerText || '').trim().split('\\n')[0] || '';
+      const title = (found.innerText || '').trim().split(/\n/)[0] || '';
       found.click();
       return JSON.stringify({{ok:true, title, alreadyOpen:false}});
     }})()"""
