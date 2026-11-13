@@ -164,11 +164,18 @@ def main() -> int:
             print(f"gmsg: {terminal_safe(exc)}", file=sys.stderr)
             return 1
 
-    if AUTH_MODE == "chrome":
-        return chrome_main(args)
-    if AUTH_MODE == "lite":
-        return lite_main(args)
-    return playwright_main(args, parser)
+    try:
+        if AUTH_MODE == "chrome":
+            return chrome_main(args)
+        if AUTH_MODE == "lite":
+            return lite_main(args)
+        return playwright_main(args, parser)
+    except UnsafePathError:
+        print("gmsg: local browser state failed safety checks", file=sys.stderr)
+        return 1
+    except (OSError, RuntimeError, ValueError) as exc:
+        print(f"gmsg: {terminal_safe(exc)}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

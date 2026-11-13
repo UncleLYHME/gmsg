@@ -138,9 +138,9 @@ def chrome_click_chat(recipient: str) -> dict:
     chrome_require_paired()
     recipient = resolve_route(recipient)
     js = rf"""(() => {{
-      const norm = s => (s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+      const norm = s => (s || '').normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').trim();
       const target = norm({js_string(recipient)});
-      if (!target) return JSON.stringify({{ok:false, error:'Recipient must contain a letter or number'}});
+      if (!target) return JSON.stringify({{ok:false, error:'Recipient title cannot be empty'}});
       const currentBoxes = Array.from(document.querySelectorAll('textarea[aria-label^="Type an RCS message to"], textarea[aria-label^="Type an SMS message to"]')).filter(box => {{
         const rect = box.getBoundingClientRect();
         return rect.width > 0 && rect.height > 0;
@@ -177,7 +177,7 @@ def chrome_click_chat(recipient: str) -> dict:
     deadline = _time.time() + 5
     while _time.time() < deadline:
         ready_raw = chrome_js(f"""(() => {{
-          const norm = s => (s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+          const norm = s => (s || '').normalize('NFKC').toLowerCase().replace(/\\s+/gu, ' ').trim();
           const wanted = norm({js_string(expected)});
           const boxes = Array.from(document.querySelectorAll('textarea[aria-label^="Type an RCS message to"], textarea[aria-label^="Type an SMS message to"]')).filter(box => {{
             const rect = box.getBoundingClientRect();
@@ -228,7 +228,7 @@ def chrome_send(recipient: str, message: str, draft: bool = False) -> dict:
     if not clicked.get("ok"):
         return clicked
     js = rf"""(() => {{
-      const norm = s => (s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+      const norm = s => (s || '').normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').trim();
       const expected = norm({js_string(clicked.get('title') or recipient)});
       const boxes = Array.from(document.querySelectorAll('textarea[aria-label^="Type an RCS message to"], textarea[aria-label^="Type an SMS message to"]'));
       const matches = boxes.filter(box => {{

@@ -8,35 +8,15 @@ from .security import atomic_write_private, read_private_json, terminal_safe
 from .utils import exact_title_match, norm
 
 
-def _validate_routes(data: object) -> dict:
-    if not isinstance(data, dict):
-        raise ValueError("Route storage must contain a JSON object")
-    aliases = data.get("aliases", {})
-    if not isinstance(aliases, dict):
-        raise ValueError("Route aliases must be a JSON object")
-    normalized: set[str] = set()
-    for alias, target in aliases.items():
-        if not isinstance(alias, str) or not norm(alias):
-            raise ValueError("Every route alias must contain a letter or number")
-        if not isinstance(target, str) or not norm(target):
-            raise ValueError("Every route target must contain a letter or number")
-        key = norm(alias)
-        if key in normalized:
-            raise ValueError("Route aliases must be unique after normalization")
-        normalized.add(key)
-    return data
-
-
 def load_routes() -> dict:
     try:
         data = read_private_json(ROUTES_PATH)
-        return _validate_routes(data) if data is not None else {}
+        return data if isinstance(data, dict) else {}
     except (json.JSONDecodeError, UnicodeDecodeError):
         return {}
 
 
 def save_routes(routes: dict) -> None:
-    _validate_routes(routes)
     atomic_write_private(
         ROUTES_PATH,
         json.dumps(routes, ensure_ascii=False, indent=2) + "\n",
@@ -49,9 +29,18 @@ def resolve_route(recipient: str) -> str:
     key = norm(recipient)
     if not key:
         return recipient
-    for alias, target in aliases.items():
-        if exact_title_match(alias, key) and isinstance(target, str) and norm(target):
-            return target.strip()
+    matches = [
+        target.strip()
+        for alias, target in aliases.items()
+        if isinstance(alias, str)
+        and isinstance(target, str)
+        and exact_title_match(alias, recipient)
+        and norm(target)
+    ]
+    if len(matches) > 1:
+        raise ValueError("Route alias is ambiguous after normalization")
+    if matches:
+        return matches[0]
     return recipient
 
 
@@ -78,9 +67,9 @@ def route_main(args) -> int:
         return 0
     if action == "set":
         if not norm(args.alias):
-            raise ValueError("Route alias must contain a letter or number")
+            raise ValueError("Route alias cannot be empty")
         if not norm(args.target):
-            raise ValueError("Route target must contain a letter or number")
+            raise ValueError("Route target cannot be empty")
         duplicate = next(
             (alias for alias in aliases if exact_title_match(alias, args.alias) and alias != args.alias),
             None,

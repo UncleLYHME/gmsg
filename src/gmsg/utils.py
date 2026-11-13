@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import json
-import re
+import unicodedata
 from urllib.parse import urlsplit
 
 
@@ -11,7 +11,8 @@ def js_string(value: str) -> str:
 
 
 def norm(s: str) -> str:
-    return re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
+    normalized = unicodedata.normalize("NFKC", s or "").lower()
+    return " ".join(normalized.split())
 
 
 def exact_title_match(expected: str, actual: str) -> bool:

@@ -236,7 +236,7 @@ def lite_current_matches(recipient: str, current: str) -> bool:
 def lite_search_and_open(recipient: str) -> dict:
     target = recipient
     if not norm(target):
-        return {"ok": False, "error": "Recipient must contain a letter or number"}
+        return {"ok": False, "error": "Recipient title cannot be empty"}
     lite_require_origin()
     script = f'''{ORIGIN_GUARD}
 on pressStart(e)

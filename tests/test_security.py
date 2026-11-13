@@ -11,6 +11,11 @@ from gmsg.utils import exact_title_match, is_messages_url
     [
         ("Test Chat", "test chat", True),
         ("Test", "Test Chat", False),
+        ("Zoé", "Zo", False),
+        ("王伟 Work", "李娜 Work", False),
+        ("Mom 💕", "Mom", False),
+        ("李娜", "李娜", True),
+        ("Ｌｉｓａ", "lisa", True),
         ("---", "Test Chat", False),
         ("", "", False),
     ],

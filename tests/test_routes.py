@@ -8,9 +8,9 @@ from gmsg.security import UnsafePathError
 from gmsg.utils import norm
 
 
-def test_norm_strips_case_and_punctuation():
-    assert norm(" Example!! ") == "example"
-    assert norm("⚓️Team Chat⚓") == "team chat"
+def test_norm_normalizes_unicode_case_and_whitespace():
+    assert norm("  Ｅxample  Chat  ") == "example chat"
+    assert norm("Mom 💕") == "mom 💕"
 
 
 def test_route_set_resolve_and_remove(tmp_path, monkeypatch):
@@ -46,18 +46,30 @@ def test_load_routes_rejects_symlink(tmp_path, monkeypatch):
         routes.load_routes()
 
 
-@pytest.mark.parametrize(
-    "aliases",
-    [
-        {"---": "Test Chat"},
-        {"example": "---"},
-        {"Example": "First Chat", "example!": "Second Chat"},
-    ],
-)
-def test_load_routes_rejects_empty_or_ambiguous_aliases(tmp_path, monkeypatch, aliases):
+def test_legacy_route_does_not_block_unrelated_resolution(tmp_path, monkeypatch):
     routes_path = tmp_path / "routes.json"
-    routes_path.write_text(json.dumps({"aliases": aliases}))
+    routes_path.write_text(json.dumps({"aliases": {"legacy": "", "example": "Test Chat"}}))
     monkeypatch.setattr(routes, "ROUTES_PATH", routes_path)
 
+    assert routes.resolve_route("example") == "Test Chat"
+    assert routes.resolve_route("legacy") == "legacy"
+
+
+def test_only_requested_ambiguous_route_fails(tmp_path, monkeypatch):
+    routes_path = tmp_path / "routes.json"
+    routes_path.write_text(
+        json.dumps(
+            {
+                "aliases": {
+                    "Example": "First Chat",
+                    "example": "Second Chat",
+                    "other": "Other Chat",
+                }
+            }
+        )
+    )
+    monkeypatch.setattr(routes, "ROUTES_PATH", routes_path)
+
+    assert routes.resolve_route("other") == "Other Chat"
     with pytest.raises(ValueError):
-        routes.load_routes()
+        routes.resolve_route("example")
