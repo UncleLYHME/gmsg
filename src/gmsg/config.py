@@ -5,8 +5,9 @@ import os
 import re
 from pathlib import Path
 
-ROUTES_PATH = Path(os.environ.get("GMSG_ROUTES_PATH", str(Path.home() / ".config/gmsg/routes.json"))).expanduser()
-AUTOMATION_USER_DATA_DIR = Path(os.environ.get("GMSG_USER_DATA_DIR", str(Path.home() / ".config/gmsg/chrome-profile"))).expanduser()
+DEFAULT_STATE_DIR = Path.home() / ".config/gmsg"
+ROUTES_PATH = Path(os.environ.get("GMSG_ROUTES_PATH", str(DEFAULT_STATE_DIR / "routes.json"))).expanduser()
+AUTOMATION_USER_DATA_DIR = Path(os.environ.get("GMSG_USER_DATA_DIR", str(DEFAULT_STATE_DIR / "chrome-profile"))).expanduser()
 PROFILE_DIRECTORY = os.environ.get("GMSG_PROFILE_DIRECTORY", "Default")
 AUTH_MODE = os.environ.get("GMSG_AUTH_MODE", "chrome").lower()
 MESSAGES_URL = "https://messages.google.com/web/conversations"

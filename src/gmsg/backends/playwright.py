@@ -8,11 +8,12 @@ import sys
 from ..config import (
     AUTH_MODE,
     AUTOMATION_USER_DATA_DIR,
+    DEFAULT_STATE_DIR,
     MESSAGES_URL,
     PROFILE_DIRECTORY,
 )
 from ..routes import resolve_route
-from ..security import harden_private_tree, private_umask
+from ..security import harden_managed_tree, harden_private_tree, private_umask
 from ..utils import exact_title_match, is_messages_url, norm
 from .common import aria_direction, aria_timestamp, print_chats, print_history, print_json
 
@@ -28,7 +29,11 @@ def get_page(headless: bool = True):
     """Launch a browser on Messages with owner-only persistent state."""
     if sync_playwright is None:
         raise RuntimeError("Playwright is required for browser automation. Install with `pip install gmsg[playwright]`.")
-    profile_dir = harden_private_tree(AUTOMATION_USER_DATA_DIR)
+    default_profile = DEFAULT_STATE_DIR / "chrome-profile"
+    if AUTOMATION_USER_DATA_DIR.expanduser().absolute() == default_profile.absolute():
+        profile_dir = harden_managed_tree(AUTOMATION_USER_DATA_DIR, DEFAULT_STATE_DIR)
+    else:
+        profile_dir = harden_private_tree(AUTOMATION_USER_DATA_DIR)
     p = sync_playwright().start()
 
     chrome_args = ["--disable-dev-shm-usage"]

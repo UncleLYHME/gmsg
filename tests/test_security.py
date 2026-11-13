@@ -2,7 +2,7 @@ import os
 
 import pytest
 
-from gmsg.security import UnsafePathError, harden_private_tree, terminal_safe
+from gmsg.security import UnsafePathError, harden_managed_tree, harden_private_tree, terminal_safe
 from gmsg.utils import exact_title_match, is_messages_url
 
 
@@ -67,6 +67,29 @@ def test_harden_private_tree_repairs_owner_writable_legacy_modes(tmp_path):
 
     assert os.stat(profile).st_mode & 0o777 == 0o700
     assert os.stat(state).st_mode & 0o777 == 0o600
+
+
+def test_harden_managed_tree_repairs_legacy_state_root(tmp_path):
+    state_root = tmp_path / "gmsg"
+    state_root.mkdir()
+    state_root.chmod(0o775)
+    profile = state_root / "chrome-profile"
+    profile.mkdir()
+    profile.chmod(0o775)
+
+    assert harden_managed_tree(profile, state_root) == profile
+    assert os.stat(state_root).st_mode & 0o777 == 0o700
+    assert os.stat(profile).st_mode & 0o777 == 0o700
+
+
+def test_harden_managed_tree_rejects_path_outside_state_root(tmp_path):
+    state_root = tmp_path / "gmsg"
+    state_root.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+
+    with pytest.raises(UnsafePathError):
+        harden_managed_tree(outside, state_root)
 
 
 def test_harden_private_tree_rejects_writable_ancestor(tmp_path):

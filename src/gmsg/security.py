@@ -163,6 +163,16 @@ def harden_private_tree(path: Path) -> Path:
     return root
 
 
+def harden_managed_tree(path: Path, managed_root: Path) -> Path:
+    """Repair an owner-managed state root, then harden a tree contained by it."""
+    target = path.expanduser().absolute()
+    state_root = managed_root.expanduser().absolute()
+    if target == state_root or state_root not in target.parents:
+        raise UnsafePathError(f"Managed local state path is outside its state root: {target}")
+    ensure_private_dir(state_root)
+    return harden_private_tree(target)
+
+
 @contextmanager
 def private_umask():
     """Ensure child-created browser state is owner-only."""
