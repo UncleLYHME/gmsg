@@ -36,13 +36,31 @@ def test_load_routes_ignores_invalid_json(tmp_path, monkeypatch):
 
 
 def test_load_routes_repairs_owner_writable_legacy_mode(tmp_path, monkeypatch):
-    routes_path = tmp_path / "routes.json"
+    state_root = tmp_path / "gmsg"
+    state_root.mkdir()
+    state_root.chmod(0o775)
+    routes_path = state_root / "routes.json"
     routes_path.write_text('{"aliases": {"example": "Test Chat"}}')
     routes_path.chmod(0o664)
+    monkeypatch.setattr(routes, "DEFAULT_STATE_DIR", state_root)
     monkeypatch.setattr(routes, "ROUTES_PATH", routes_path)
 
     assert routes.resolve_route("example") == "Test Chat"
+    assert os.stat(state_root).st_mode & 0o777 == 0o700
     assert os.stat(routes_path).st_mode & 0o777 == 0o600
+
+
+def test_custom_routes_preserve_protected_parent_mode(tmp_path, monkeypatch):
+    custom_parent = tmp_path / "shared-config"
+    custom_parent.mkdir()
+    custom_parent.chmod(0o755)
+    routes_path = custom_parent / "routes.json"
+    routes_path.write_text('{"aliases": {"example": "Test Chat"}}')
+    routes_path.chmod(0o600)
+    monkeypatch.setattr(routes, "ROUTES_PATH", routes_path)
+
+    assert routes.resolve_route("example") == "Test Chat"
+    assert os.stat(custom_parent).st_mode & 0o777 == 0o755
 
 
 def test_load_routes_rejects_symlink(tmp_path, monkeypatch):

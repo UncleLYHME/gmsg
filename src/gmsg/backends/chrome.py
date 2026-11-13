@@ -281,8 +281,35 @@ def chrome_send(recipient: str, message: str, draft: bool = False) -> dict:
             _time.sleep(1)
         return False
 
-    # Click an explicit send control within the verified origin, then require a
-    # new exact outgoing message before claiming success.
+    # The exact composer was focused inside the verified origin above. Activate
+    # the bundle-bound Chrome process, use its native send shortcut, and still
+    # require a new exact outgoing message before claiming success.
+    refocus_raw = chrome_js(rf"""(() => {{
+      const norm = s => (s || '').normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').trim();
+      const composerTitle = label => ((label || '').match(/^Type .+? message to\s+(.+)$/u) || [,''])[1].trim();
+      const expected = norm({js_string(clicked.get('title') or recipient)});
+      const matches = Array.from(document.querySelectorAll('textarea[aria-label]')).filter(box => {{
+        const rect = box.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0 && norm(composerTitle(box.getAttribute('aria-label'))) === expected;
+      }});
+      if (matches.length !== 1) return JSON.stringify({{ok:false,error:'Exact recipient composer lost focus'}});
+      matches[0].focus();
+      return JSON.stringify({{ok:true}});
+    }})()""", timeout=10)
+    refocused = json.loads(refocus_raw)
+    if not refocused.get("ok"):
+        return {"ok": False, "sent": False, "error": refocused.get("error") or "Exact recipient composer lost focus"}
+    run_osascript(
+        f'tell application id "{CHROME_BUNDLE_ID}" to activate\n'
+        'delay 0.2\n'
+        'tell application "System Events" to key code 36 using command down',
+        timeout=10,
+    )
+    if verify_sent():
+        return {"ok": True, "sent": True, "detail": "Message sent.", "conversation": clicked.get("title")}
+
+    # Some composer states ignore Cmd+Return. Keep the explicit button as a
+    # verified fallback; neither action is reported as successful on its own.
     click_raw = chrome_js("""(() => {
       const buttons = Array.from(document.querySelectorAll('button[data-e2e-send-text-button], button[aria-label="Send RCS message"], button[aria-label="Send SMS"]'));
       const button = buttons.find(b => {

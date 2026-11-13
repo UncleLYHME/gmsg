@@ -2,15 +2,21 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
-from .config import ROUTES_PATH
+from .config import DEFAULT_STATE_DIR, ROUTES_PATH
 from .security import atomic_write_private, read_private_json, terminal_safe
 from .utils import exact_title_match, norm
 
 
+def _route_managed_root() -> Path | None:
+    default_path = (DEFAULT_STATE_DIR / "routes.json").absolute()
+    return DEFAULT_STATE_DIR if ROUTES_PATH.expanduser().absolute() == default_path else None
+
+
 def load_routes() -> dict:
     try:
-        data = read_private_json(ROUTES_PATH)
+        data = read_private_json(ROUTES_PATH, managed_root=_route_managed_root())
         return data if isinstance(data, dict) else {}
     except (json.JSONDecodeError, UnicodeDecodeError):
         return {}
@@ -20,6 +26,7 @@ def save_routes(routes: dict) -> None:
     atomic_write_private(
         ROUTES_PATH,
         json.dumps(routes, ensure_ascii=False, indent=2) + "\n",
+        managed_root=_route_managed_root(),
     )
 
 

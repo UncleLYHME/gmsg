@@ -70,12 +70,34 @@ def ensure_private_dir(path: Path) -> Path:
     return target
 
 
-def read_private_json(path: Path) -> dict | None:
+def verify_protected_dir(path: Path) -> Path:
+    """Verify an existing directory path without changing its permissions."""
+    target = path.expanduser().absolute()
+    for component in _path_components(target):
+        if component == Path(component.anchor):
+            continue
+        _verify_component(component, final=False, want_directory=True)
+    return target
+
+
+def _state_parent(path: Path, managed_root: Path | None) -> Path:
+    target = path.expanduser().absolute()
+    if managed_root is None:
+        return verify_protected_dir(target.parent)
+
+    state_root = managed_root.expanduser().absolute()
+    if target == state_root or state_root not in target.parents:
+        raise UnsafePathError(f"Managed local state path is outside its state root: {target}")
+    ensure_private_dir(state_root)
+    return ensure_private_dir(target.parent)
+
+
+def read_private_json(path: Path, *, managed_root: Path | None = None) -> dict | None:
     """Read an owner-only regular JSON file without following its final symlink."""
     target = path.expanduser().absolute()
     if not target.exists() and not target.is_symlink():
         return None
-    ensure_private_dir(target.parent)
+    _state_parent(target, managed_root)
     info = _verify_component(target, final=True, want_directory=False)
     if stat.S_IMODE(info.st_mode) & 0o077:
         os.chmod(target, 0o600, follow_symlinks=False)
@@ -93,10 +115,10 @@ def read_private_json(path: Path) -> dict | None:
         os.close(fd)
 
 
-def atomic_write_private(path: Path, text: str) -> None:
+def atomic_write_private(path: Path, text: str, *, managed_root: Path | None = None) -> None:
     """Atomically replace an owner-only regular file in a protected directory."""
     target = path.expanduser().absolute()
-    parent = ensure_private_dir(target.parent)
+    parent = _state_parent(target, managed_root)
     if target.exists() or target.is_symlink():
         _verify_component(target, final=True, want_directory=False)
     fd, temporary = tempfile.mkstemp(prefix=f".{target.name}.", dir=parent, text=True)
