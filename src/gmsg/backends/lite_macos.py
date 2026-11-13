@@ -46,7 +46,7 @@ on countTextAreas(e, wanted)
   tell application "System Events"
     try
       set n to name of e as text
-      if role of e is "AXTextArea" and (n is "Type an RCS message to " & wanted or n is "Type an SMS message to " & wanted) then set total to total + 1
+      if role of e is "AXTextArea" and n starts with "Type " and n ends with (" message to " & wanted) then set total to total + 1
     end try
     try
       repeat with child in UI elements of e
@@ -61,7 +61,7 @@ on findTextArea(e, wanted)
   tell application "System Events"
     try
       set n to name of e as text
-      if role of e is "AXTextArea" and (n is "Type an RCS message to " & wanted or n is "Type an SMS message to " & wanted) then return e
+      if role of e is "AXTextArea" and n starts with "Type " and n ends with (" message to " & wanted) then return e
     end try
     try
       repeat with child in UI elements of e

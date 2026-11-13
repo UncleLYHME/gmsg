@@ -106,7 +106,7 @@ end tell
 def lite_current_conversation(raw: str | None = None) -> str:
     raw = raw if raw is not None else lite_collect()
     for line in raw.splitlines():
-        m = re.search(r"AXTextArea \| n=Type an (?:RCS|SMS) message to (.*?) \|", line)
+        m = re.search(r"AXTextArea \| n=Type .+? message to (.*?) \|", line)
         if m:
             return m.group(1).strip()
     for line in raw.splitlines():

@@ -139,16 +139,17 @@ def chrome_click_chat(recipient: str) -> dict:
     recipient = resolve_route(recipient)
     js = rf"""(() => {{
       const norm = s => (s || '').normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').trim();
+      const composerTitle = label => ((label || '').match(/^Type .+? message to\s+(.+)$/u) || [,''])[1].trim();
       const target = norm({js_string(recipient)});
       if (!target) return JSON.stringify({{ok:false, error:'Recipient title cannot be empty'}});
-      const currentBoxes = Array.from(document.querySelectorAll('textarea[aria-label^="Type an RCS message to"], textarea[aria-label^="Type an SMS message to"]')).filter(box => {{
+      const currentBoxes = Array.from(document.querySelectorAll('textarea[aria-label]')).filter(box => {{
         const rect = box.getBoundingClientRect();
-        return rect.width > 0 && rect.height > 0;
+        return rect.width > 0 && rect.height > 0 && !!composerTitle(box.getAttribute('aria-label'));
       }});
-      const currentMatches = currentBoxes.filter(box => norm((box.getAttribute('aria-label') || '').replace(/^Type an (?:RCS|SMS) message to\s*/, '')) === target);
+      const currentMatches = currentBoxes.filter(box => norm(composerTitle(box.getAttribute('aria-label'))) === target);
       if (currentMatches.length > 1) return JSON.stringify({{ok:false, error:'Current conversation title is ambiguous'}});
       if (currentMatches.length === 1) {{
-        const currentTitle = (currentMatches[0].getAttribute('aria-label') || '').replace(/^Type an (?:RCS|SMS) message to\s*/, '').trim();
+        const currentTitle = composerTitle(currentMatches[0].getAttribute('aria-label'));
         return JSON.stringify({{ok:true, title:currentTitle, alreadyOpen:true}});
       }}
       const links = Array.from(document.querySelectorAll('a[role="option"]')).filter(link => {{
@@ -178,10 +179,11 @@ def chrome_click_chat(recipient: str) -> dict:
     while _time.time() < deadline:
         ready_raw = chrome_js(f"""(() => {{
           const norm = s => (s || '').normalize('NFKC').toLowerCase().replace(/\\s+/gu, ' ').trim();
+          const composerTitle = label => ((label || '').match(/^Type .+? message to\\s+(.+)$/u) || [,''])[1].trim();
           const wanted = norm({js_string(expected)});
-          const boxes = Array.from(document.querySelectorAll('textarea[aria-label^="Type an RCS message to"], textarea[aria-label^="Type an SMS message to"]')).filter(box => {{
+          const boxes = Array.from(document.querySelectorAll('textarea[aria-label]')).filter(box => {{
             const rect = box.getBoundingClientRect();
-            const actual = norm((box.getAttribute('aria-label') || '').replace(/^Type an (?:RCS|SMS) message to\\s*/, ''));
+            const actual = norm(composerTitle(box.getAttribute('aria-label')));
             return rect.width > 0 && rect.height > 0 && !!wanted && actual === wanted;
           }});
           return JSON.stringify({{ready: boxes.length === 1, count: boxes.length}});
@@ -229,11 +231,12 @@ def chrome_send(recipient: str, message: str, draft: bool = False) -> dict:
         return clicked
     js = rf"""(() => {{
       const norm = s => (s || '').normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').trim();
+      const composerTitle = label => ((label || '').match(/^Type .+? message to\s+(.+)$/u) || [,''])[1].trim();
       const expected = norm({js_string(clicked.get('title') or recipient)});
-      const boxes = Array.from(document.querySelectorAll('textarea[aria-label^="Type an RCS message to"], textarea[aria-label^="Type an SMS message to"]'));
+      const boxes = Array.from(document.querySelectorAll('textarea[aria-label]'));
       const matches = boxes.filter(box => {{
         const rect = box.getBoundingClientRect();
-        const actual = norm((box.getAttribute('aria-label') || '').replace(/^Type an (?:RCS|SMS) message to\s*/, ''));
+        const actual = norm(composerTitle(box.getAttribute('aria-label')));
         return rect.width > 0 && rect.height > 0 && actual === expected;
       }});
       if (matches.length !== 1) return JSON.stringify({{ok:false,error:'Exact recipient composer not found'}});

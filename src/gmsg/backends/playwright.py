@@ -68,6 +68,11 @@ def _require_messages_origin(page) -> None:
         raise RuntimeError("Refusing browser automation outside the exact Google Messages origin")
 
 
+def _composer_title(label: str) -> str:
+    match = re.fullmatch(r"Type .+? message to\s+(.+)", label or "")
+    return match.group(1).strip() if match else ""
+
+
 def status_data(page) -> dict:
     try:
         url = page.url
@@ -127,10 +132,7 @@ def _find_chat(page, recipient: str):
     link, title = matches[0]
     link.click()
     _require_messages_origin(page)
-    boxes = page.locator(
-        'textarea[aria-label^="Type an RCS message to"], '
-        'textarea[aria-label^="Type an SMS message to"]'
-    )
+    boxes = page.locator("textarea[aria-label]")
     for _ in range(25):
         exact_boxes = []
         for index in range(boxes.count()):
@@ -138,7 +140,7 @@ def _find_chat(page, recipient: str):
             if not box.is_visible():
                 continue
             label = box.get_attribute("aria-label") or ""
-            actual = re.sub(r"^Type an (?:RCS|SMS) message to\s*", "", label).strip()
+            actual = _composer_title(label)
             if exact_title_match(title, actual):
                 exact_boxes.append(box)
         if len(exact_boxes) == 1:
@@ -216,17 +218,14 @@ def send_message(page, recipient: str, message: str, draft: bool = False) -> dic
     page.wait_for_timeout(2500)
     _require_messages_origin(page)
 
-    boxes = page.locator(
-        'textarea[aria-label^="Type an RCS message to"], '
-        'textarea[aria-label^="Type an SMS message to"]'
-    )
+    boxes = page.locator("textarea[aria-label]")
     matching_boxes = []
     for index in range(boxes.count()):
         box = boxes.nth(index)
         if not box.is_visible():
             continue
         label = box.get_attribute("aria-label") or ""
-        actual = re.sub(r"^Type an (?:RCS|SMS) message to\s*", "", label).strip()
+        actual = _composer_title(label)
         if exact_title_match(selected, actual):
             matching_boxes.append(box)
     if len(matching_boxes) != 1:
