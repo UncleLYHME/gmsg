@@ -55,6 +55,31 @@ def test_harden_private_tree_rejects_symlink(tmp_path):
     assert os.stat(profile).st_mode & 0o777 == 0o700
 
 
+def test_harden_private_tree_repairs_owner_writable_legacy_modes(tmp_path):
+    profile = tmp_path / "profile"
+    profile.mkdir()
+    profile.chmod(0o775)
+    state = profile / "state.json"
+    state.write_text("state")
+    state.chmod(0o664)
+
+    harden_private_tree(profile)
+
+    assert os.stat(profile).st_mode & 0o777 == 0o700
+    assert os.stat(state).st_mode & 0o777 == 0o600
+
+
+def test_harden_private_tree_rejects_writable_ancestor(tmp_path):
+    writable_parent = tmp_path / "writable-parent"
+    writable_parent.mkdir()
+    writable_parent.chmod(0o777)
+    profile = writable_parent / "profile"
+    profile.mkdir()
+
+    with pytest.raises(UnsafePathError):
+        harden_private_tree(profile)
+
+
 def test_harden_private_tree_allows_owned_chrome_runtime_symlinks(tmp_path):
     profile = tmp_path / "profile"
     profile.mkdir()

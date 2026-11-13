@@ -47,7 +47,8 @@ def _verify_component(path: Path, *, final: bool, want_directory: bool) -> os.st
         raise UnsafePathError(f"Local state path is owned by another user: {path}")
     writable = stat.S_IMODE(info.st_mode) & 0o022
     sticky_ancestor = not final and stat.S_ISDIR(info.st_mode) and bool(info.st_mode & stat.S_ISVTX)
-    if writable and not sticky_ancestor:
+    repairable_endpoint = final and info.st_uid == os.getuid()
+    if writable and not sticky_ancestor and not repairable_endpoint:
         raise UnsafePathError(f"Local state path is group/world-writable: {path}")
     return info
 

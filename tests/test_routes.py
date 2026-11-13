@@ -35,6 +35,16 @@ def test_load_routes_ignores_invalid_json(tmp_path, monkeypatch):
     assert routes.load_routes() == {}
 
 
+def test_load_routes_repairs_owner_writable_legacy_mode(tmp_path, monkeypatch):
+    routes_path = tmp_path / "routes.json"
+    routes_path.write_text('{"aliases": {"example": "Test Chat"}}')
+    routes_path.chmod(0o664)
+    monkeypatch.setattr(routes, "ROUTES_PATH", routes_path)
+
+    assert routes.resolve_route("example") == "Test Chat"
+    assert os.stat(routes_path).st_mode & 0o777 == 0o600
+
+
 def test_load_routes_rejects_symlink(tmp_path, monkeypatch):
     target = tmp_path / "other.json"
     target.write_text('{"aliases": {}}')
