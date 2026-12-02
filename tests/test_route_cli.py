@@ -3,6 +3,9 @@ import errno
 import json
 import os
 import stat
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -10,6 +13,7 @@ from gmsg import routes, security
 from gmsg.security import UnsafePathError
 
 SAFETY_ERROR = "gmsg: local route storage failed safety checks\n"
+SRC = str(Path(__file__).resolve().parents[1] / "src")
 
 
 def stored(path) -> dict:
@@ -18,6 +22,36 @@ def stored(path) -> dict:
 
 def mode(path) -> int:
     return stat.S_IMODE(os.lstat(path).st_mode)
+
+
+def gmsg_process(*argv: str, **env: str) -> subprocess.CompletedProcess:
+    """Run a route command in a real process; route commands never reach a browser."""
+    assert argv[0] == "route"
+    return subprocess.run(
+        [sys.executable, "-m", "gmsg", *argv],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={**os.environ, "PYTHONPATH": SRC, **env},
+    )
+
+
+def test_gmsg_process_stores_aliases_under_home_or_the_configured_path(sandbox, tmp_path):
+    custom = tmp_path / "custom"
+    custom.mkdir(mode=0o700)
+
+    default = gmsg_process("route", "set", "example", "Test Chat")
+    configured = gmsg_process(
+        "route", "set", "other", "Other Chat", GMSG_ROUTES_PATH=str(custom / "aliases.json")
+    )
+    resolved = gmsg_process("route", "resolve", "Example")
+
+    assert (default.returncode, default.stdout, default.stderr) == (0, "example -> Test Chat\n", "")
+    assert (configured.returncode, configured.stderr) == (0, "")
+    assert resolved.stdout == "Test Chat\n"
+    assert stored(sandbox.home / ".config" / "gmsg" / "routes.json") == {"aliases": {"example": "Test Chat"}}
+    assert stored(custom / "aliases.json") == {"aliases": {"other": "Other Chat"}}
+    assert mode(custom / "aliases.json") == 0o600
 
 
 def test_route_set_creates_owner_only_state_from_nothing(run_gmsg, sandbox):
@@ -116,6 +150,27 @@ def test_route_write_replaces_the_file_instead_of_editing_it_in_place(run_gmsg, 
     assert os.listdir(sandbox.state_dir) == ["routes.json"]
 
 
+def test_new_alias_file_is_owner_only_before_it_is_moved_into_place(monkeypatch, run_gmsg, sandbox):
+    sandbox.seed_routes({"aliases": {"example": "Test Chat"}})
+    moved = []
+    real_replace = os.replace
+
+    def recording_replace(source, target):
+        moved.append(mode(source))
+        real_replace(source, target)
+
+    previous = os.umask(0)  # a permissive umask must not expose the new content, even briefly
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(security.os, "replace", recording_replace)
+            result = run_gmsg("route", "set", "other", "Other Chat")
+    finally:
+        os.umask(previous)
+
+    assert result.code == 0
+    assert moved == [0o600]
+
+
 @pytest.mark.parametrize("failing_step", ["fsync", "replace"])
 def test_failed_route_write_keeps_the_previous_file_and_no_temp_files(
     failing_step, monkeypatch, run_gmsg, sandbox
@@ -126,10 +181,9 @@ def test_failed_route_write_keeps_the_previous_file_and_no_temp_files(
     def disk_full(*_args, **_kwargs):
         raise OSError(errno.ENOSPC, "No space left on device")
 
-    monkeypatch.setattr(security.os, failing_step, disk_full)
-
-    result = run_gmsg("route", "set", "other", "Other Chat")
-    monkeypatch.undo()
+    with monkeypatch.context() as patch:
+        patch.setattr(security.os, failing_step, disk_full)
+        result = run_gmsg("route", "set", "other", "Other Chat")
 
     assert (result.code, result.out) == (1, "")
     assert "No space left on device" in result.err
