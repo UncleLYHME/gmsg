@@ -4,6 +4,7 @@
 
 - Python 3.14.10 (CVE-2026-115557, Debian security updates).
 - Running `gmsg` without a command now prints help and exits 2 in every backend mode. It used to exit silently in `chrome` and `lite` modes and launch the browser first in `automation` mode.
+- `chats --limit` and `history --limit` now require a positive integer. Zero and negative values used to reach the page script, where they returned the wrong rows or failed as a script error.
 
 ## 2026-12-01
 

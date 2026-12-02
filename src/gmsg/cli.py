@@ -38,6 +38,17 @@ def read_message(stdin=None) -> str:
     return message
 
 
+def positive_int(value: str) -> int:
+    """Parse a row count; the page scripts have no sensible meaning for zero or less."""
+    try:
+        number = int(value)
+    except ValueError:
+        number = 0
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return number
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="gmsg",
@@ -62,12 +73,12 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("pair", help="Open visible browser for QR pairing")
 
     chats_p = sub.add_parser("chats", help="List conversations")
-    chats_p.add_argument("--limit", type=int, default=20)
+    chats_p.add_argument("--limit", type=positive_int, default=20)
     chats_p.add_argument("--json", "-j", action="store_true")
 
     hist_p = sub.add_parser("history", help="Show recent messages in a conversation")
     hist_p.add_argument("--to", required=True, help="Contact name")
-    hist_p.add_argument("--limit", type=int, default=20)
+    hist_p.add_argument("--limit", type=positive_int, default=20)
     hist_p.add_argument("--json", "-j", action="store_true")
 
     send_p = sub.add_parser("send", help="Send or draft a message")
