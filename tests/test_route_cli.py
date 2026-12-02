@@ -88,11 +88,11 @@ def test_route_remove_drops_only_the_named_alias(run_gmsg, sandbox):
 
 
 def test_bare_route_lists_aliases_in_case_insensitive_order(run_gmsg, sandbox):
-    sandbox.seed_routes({"aliases": {"beta": "Second Chat", "Alpha": "First Chat"}})
+    sandbox.seed_routes({"aliases": {"Beta": "Second Chat", "alpha": "First Chat"}})
 
     result = run_gmsg("route")
 
-    assert (result.code, result.out) == (0, "Alpha -> First Chat\nbeta -> Second Chat\n")
+    assert (result.code, result.out) == (0, "alpha -> First Chat\nBeta -> Second Chat\n")
 
 
 def test_route_list_neutralizes_terminal_controls_in_stored_names(run_gmsg, sandbox):
