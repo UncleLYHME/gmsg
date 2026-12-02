@@ -28,7 +28,11 @@ def read_message(stdin=None) -> str:
     """Read private message content without placing it in the process arguments."""
     stream = stdin or sys.stdin
     if stream.isatty():
-        message = getpass.getpass("Message: ")
+        try:
+            message = getpass.getpass("Message: ")
+        except EOFError:
+            # The prompt was closed without a body.
+            message = ""
     else:
         message = stream.read()
         if message.endswith("\n"):

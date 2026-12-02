@@ -116,6 +116,23 @@ def test_send_prompts_without_echo_at_a_terminal(monkeypatch, run_gmsg, dispatch
     assert dispatched[0][1].text == "typed body"
 
 
+def test_send_treats_a_closed_terminal_prompt_as_an_empty_body(monkeypatch, run_gmsg, dispatched):
+    class Terminal(io.StringIO):
+        def isatty(self):
+            return True
+
+    def closed_prompt(_prompt):
+        raise EOFError
+
+    monkeypatch.setattr(cli.getpass, "getpass", closed_prompt)
+
+    result = run_gmsg("send", "--to", "Test Chat", stdin=Terminal())
+
+    assert result.code == 2
+    assert "Message body cannot be empty" in result.err
+    assert dispatched == []
+
+
 @pytest.mark.parametrize(
     ("argv", "complaint"),
     [
