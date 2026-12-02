@@ -250,6 +250,8 @@ If you installed the dev extras:
 ruff check src tests
 ```
 
+The test suite is offline. `tests/conftest.py` gives every test a throwaway `HOME`, a virtual clock, and backends that refuse to start a real process, browser, or prompt, so a new test has to fake the browser layer. `tests/fake_page.py` stands in for the Playwright page, and `tests/test_chrome_send.py` and `tests/test_lite_send.py` each carry a fake `osascript`. One Chrome test evaluates the generated page script with `node` and is skipped when Node.js is not installed.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
