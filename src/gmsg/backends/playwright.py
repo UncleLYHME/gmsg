@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import re
-import sys
 
 from ..config import (
     AUTH_MODE,
@@ -15,7 +14,14 @@ from ..config import (
 from ..routes import resolve_route
 from ..security import harden_managed_tree, harden_private_tree, private_umask
 from ..utils import exact_title_match, is_messages_url, norm
-from .common import aria_direction, aria_timestamp, print_chats, print_history, print_json
+from .common import (
+    aria_direction,
+    aria_timestamp,
+    print_chats,
+    print_error,
+    print_history,
+    print_json,
+)
 
 try:
     from playwright.sync_api import TimeoutError as PWTimeout
@@ -304,13 +310,11 @@ def cmd_history(page, args) -> int:
 
 def cmd_send(page, args) -> int:
     result = send_message(page, args.to, args.text, draft=args.draft)
-    if result.get("ok"):
+    if args.json:
+        print_json(result)
+    elif result.get("ok"):
         verb = "prepared" if args.draft else "sent"
-        if args.json:
-            print(json.dumps(result, ensure_ascii=False))
-        else:
-            print(f"Message {verb}.")
+        print(f"Message {verb}.")
     else:
-        print(f"gmsg: {result.get('error', 'unknown error')}", file=sys.stderr)
-        return 1
-    return 0
+        print_error(result.get("error", "unknown error"))
+    return 0 if result.get("ok") else 1

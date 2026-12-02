@@ -6,6 +6,7 @@
 - Running `gmsg` without a command now prints help and exits 2 in every backend mode. It used to exit silently in `chrome` and `lite` modes and launch the browser first in `automation` mode.
 - `chats --limit` and `history --limit` now require a positive integer. Zero and negative values used to reach the page script, where they returned the wrong rows or failed as a script error.
 - `route set` and `route remove` now refuse to replace a routes file they cannot read (invalid JSON, or not an alias map) instead of silently discarding every alias in it. Lookups still treat such a file as having no aliases.
+- In `automation` mode, a failed `send --json` now prints its JSON result on standard output like the other backends, and send errors are escaped for the terminal.
 
 ## 2026-12-01
 

@@ -199,6 +199,24 @@ def test_send_command_reports_a_draft_without_echoing_the_body(capsys):
     assert json.loads(out[1]) == {"ok": True, "sent": False, "detail": "Message drafted."}
 
 
+def test_failed_send_command_exits_1_with_one_terminal_safe_line(capsys):
+    recipient = "Missing\x1b]0;spoof\x07"
+
+    code = automation.cmd_send(FakeMessagesPage(), command(to=recipient))
+
+    captured = capsys.readouterr()
+    assert (code, captured.out) == (1, "")
+    assert captured.err == "gmsg: Conversation not found: Missing\\u001b]0;spoof\\u0007\n"
+
+
+def test_failed_send_command_reports_json_when_asked(capsys):
+    code = automation.cmd_send(FakeMessagesPage(), command(to="Missing Chat", json=True))
+
+    captured = capsys.readouterr()
+    assert (code, captured.err) == (1, "")
+    assert json.loads(captured.out) == {"ok": False, "error": "Conversation not found: Missing Chat"}
+
+
 class FakeDriver:
     """Stands in for the Playwright driver; the browser it launches lands on ``landing_url``."""
 
