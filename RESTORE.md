@@ -4,29 +4,30 @@ This document intentionally contains no operator hostnames, private paths, backu
 
 ## Restore
 
+Use Python 3.14.7 or later in the 3.14 series.
+
 ```sh
-git clone https://github.com/OWNER/gmsg.git
+git clone https://github.com/UncleLYHME/gmsg.git
 cd gmsg
-python3 -m venv .venv
+python3.14 -m venv .venv
 . .venv/bin/activate
 pip install -e '.[dev]'
 ```
 
-Install the optional Playwright dependency only for isolated-profile automation:
+For the `automation` backend, install Google Chrome and the optional Playwright dependency. Follow the [first-time setup](README.md#first-time-setup) for your backend.
 
 ```sh
 pip install -e '.[playwright]'
-playwright install chromium
 ```
 
 Install or link only the console entry point created from this checkout. Do not recreate, preserve, or execute standalone copies whose source revision cannot be identified.
 
 ## Local state
 
-The following owner-only state is intentionally excluded from version control and should be recreated or backed up through an approved private process:
+Recreate or privately restore the owner-only state. These are the default paths:
 
-- `~/.config/gmsg/routes.json`
-- `~/.config/gmsg/chrome-profile/`
+- `~/.config/gmsg/routes.json` for route aliases. Set `GMSG_ROUTES_PATH` to use another file in an existing protected directory.
+- `~/.config/gmsg/chrome-profile/` for the automation browser profile. Set `GMSG_USER_DATA_DIR` to use another directory.
 
 Authentication is re-pairable. Never copy a real browser profile into a public repository or an audit fixture.
 
@@ -35,7 +36,8 @@ Authentication is re-pairable. Never copy a real browser profile into a public r
 ```sh
 python -m compileall src tests
 pytest
-PYTHONPATH=src python -m gmsg --help
+python -m gmsg --help
+gmsg --help
 ```
 
 Browser validation requires an isolated disposable profile. Use draft mode with a dedicated safe test chat; never add a live-send test.

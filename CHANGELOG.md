@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-01
+
+- Corrected source restore, browser setup and configuration instructions.
+
 ## 2026-11-13
 
 - Removed unauthenticated CDP attachment and fail closed on unknown backend modes.

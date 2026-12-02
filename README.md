@@ -7,16 +7,16 @@ This project is early and sharp-edged. It automates a browser session, so treat 
 ## What works today
 
 - `gmsg status` checks whether Messages for Web looks usable.
-- `gmsg chats --limit 20` lists visible conversations.
+- `gmsg chats --limit 20` lists visible conversations in Chrome and automation modes. Lite lists only the currently open conversation, if there is one.
 - `gmsg history --to "Example Chat" --limit 10` reads recent messages from a conversation.
 - `gmsg send --to "Example Chat"` securely prompts for a message and sends it.
 - `gmsg send --to "Example Chat" --draft` securely prompts and composes without sending.
-- `gmsg route set example "Example Chat"` stores local aliases in `~/.config/gmsg/routes.json`.
+- `gmsg route set example "Example Chat"` stores a local alias in the routes file.
 
 ## Requirements
 
-- Python 3.14.7
-- Google Chrome, if using the `chrome` or `automation` backends
+- Python 3.14.7 or later in the 3.14 series
+- Google Chrome, if using the `chrome` or `automation` backends. Install it from <https://www.google.com/chrome/>.
 - macOS, for the `lite` and `chrome` backends
 - A phone paired with Google Messages for Web: <https://messages.google.com/web>
 
@@ -35,25 +35,24 @@ The default is `GMSG_AUTH_MODE=chrome`. CDP attachment is intentionally unsuppor
 Clone the repo, create a virtual environment, and install the CLI:
 
 ```bash
-git clone https://github.com/OWNER/gmsg.git
+git clone https://github.com/UncleLYHME/gmsg.git
 cd gmsg
-python3 -m venv .venv
+python3.14 -m venv .venv
 source .venv/bin/activate
 pip install -e .
 gmsg --help
 ```
 
-For Playwright-backed modes:
+For the `automation` backend, install the Playwright Python package. This backend launches your installation of Google Chrome.
 
 ```bash
 pip install -e '.[playwright]'
-playwright install chromium
 ```
 
 For development tools:
 
 ```bash
-pip install -e '.[dev,playwright]'
+pip install -e '.[dev]'
 ```
 
 ## First-time setup
@@ -64,7 +63,7 @@ This is the easiest setup if you already use Google Messages in Chrome.
 
 1. Open Chrome and go to <https://messages.google.com/web>.
 2. Pair your phone if Google asks.
-3. Allow macOS Automation permissions if prompted.
+3. In Chrome, enable **View → Developer → Allow JavaScript from Apple Events**.
 4. Run:
 
 ```bash
@@ -73,15 +72,14 @@ gmsg status
 gmsg chats --limit 5
 ```
 
-If macOS asks for permissions, allow Terminal or your shell app to control Google Chrome and System Events.
+If macOS asks for permission, allow Terminal or your shell app to control Google Chrome.
 
 ### Option B: Playwright isolated browser profile
 
-This keeps a separate browser profile under `~/.config/gmsg/chrome-profile`.
+This keeps a separate browser profile under `~/.config/gmsg/chrome-profile` by default.
 
 ```bash
 pip install -e '.[playwright]'
-playwright install chromium
 export GMSG_AUTH_MODE=automation
 gmsg pair
 ```
@@ -116,7 +114,7 @@ gmsg route set example "Example Chat"
 gmsg route resolve example
 ```
 
-Message bodies are never accepted as command-line arguments. At a terminal, `gmsg send` prompts without echo. For non-interactive use, provide the body on standard input:
+Use an exact displayed conversation title or a route alias with `--to`. At a terminal, `gmsg send` prompts without echo. For non-interactive use, provide the body on standard input:
 
 ```bash
 printf '%s' "$MESSAGE" | gmsg send --to "Example Chat" --draft --json
@@ -132,11 +130,7 @@ gmsg history --to "Example Chat" --limit 5
 gmsg send --to "Example Chat" --draft --json
 ```
 
-Only send live after the draft lands in the correct conversation:
-
-```bash
-gmsg send --to "Example Chat" --json
-```
+Confirm the draft appears in the intended conversation before sending live.
 
 ## Route aliases
 
@@ -159,9 +153,9 @@ Environment variables:
 | Variable | Default | Purpose |
 |---|---|---|
 | `GMSG_AUTH_MODE` | `chrome` | Browser backend: `chrome`, `automation`, or `lite`. Unknown values fail closed. |
-| `GMSG_ROUTES_PATH` | `~/.config/gmsg/routes.json` | Alias route file. |
+| `GMSG_ROUTES_PATH` | `~/.config/gmsg/routes.json` | Alias route file. A custom path requires an existing protected parent directory. |
 | `GMSG_USER_DATA_DIR` | `~/.config/gmsg/chrome-profile` | Isolated browser profile for automation mode. |
-| `GMSG_PROFILE_DIRECTORY` | `Default` | Chrome profile directory. |
+| `GMSG_PROFILE_DIRECTORY` | `Default` | Profile subdirectory for the `automation` backend. The `chrome` backend reports this value in status and drives the active Chrome tab. |
 | `GMSG_LITE_BUNDLE_ID` | none | Required exact macOS bundle identifier for Lite mode. |
 
 ## Troubleshooting
@@ -169,6 +163,7 @@ Environment variables:
 ### `Not paired` or no chats show up
 
 Open <https://messages.google.com/web> in the backend browser and pair your phone again.
+Chrome and automation readiness checks look for at least one conversation in the page.
 
 For Chrome mode:
 
@@ -192,7 +187,7 @@ Open System Settings and check:
 - Privacy & Security → Accessibility
 - Privacy & Security → Automation
 
-Allow your terminal app to control Google Chrome and System Events.
+Allow your terminal app to control Google Chrome for `chrome` mode or System Events for `lite` mode. In `chrome` mode, also check **View → Developer → Allow JavaScript from Apple Events** in Chrome.
 
 ### Wrong conversation matched
 
@@ -211,7 +206,6 @@ Install the optional dependency:
 
 ```bash
 pip install -e '.[playwright]'
-playwright install chromium
 ```
 
 ## Safety notes
@@ -245,7 +239,7 @@ src/gmsg/backends/playwright.py # Playwright isolated-profile backend
 ```bash
 python -m compileall src tests
 pytest
-PYTHONPATH=src python -m gmsg --help
+python -m gmsg --help
 ```
 
 If you installed the dev extras:
