@@ -22,6 +22,26 @@ def load_routes() -> dict:
         return {}
 
 
+def _load_routes_for_update() -> dict:
+    """Load the routes a write is about to replace.
+
+    Lookups treat an unreadable file as empty, but replacing one would silently
+    discard every alias in it, so writes refuse instead.
+    """
+    keep = "fix or remove it before changing aliases"
+    try:
+        data = read_private_json(ROUTES_PATH, managed_root=_route_managed_root())
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        if isinstance(exc, json.JSONDecodeError) and not exc.doc.strip():
+            return {}
+        raise ValueError(f"Route file is not valid JSON; {keep}") from exc
+    if data is None:
+        return {}
+    if not isinstance(data, dict) or not isinstance(data.get("aliases"), dict | None):
+        raise ValueError(f"Route file does not hold an alias map; {keep}")
+    return data
+
+
 def save_routes(routes: dict) -> None:
     atomic_write_private(
         ROUTES_PATH,
@@ -52,10 +72,10 @@ def resolve_route(recipient: str) -> str:
 
 
 def route_main(args) -> int:
-    routes = load_routes()
+    action = getattr(args, "route_action", "list")
+    routes = _load_routes_for_update() if action in {"set", "remove"} else load_routes()
     aliases = routes.get("aliases") if isinstance(routes.get("aliases"), dict) else {}
     routes["aliases"] = aliases
-    action = getattr(args, "route_action", "list")
     if action == "list":
         items = [{"alias": k, "target": v} for k, v in sorted(aliases.items(), key=lambda kv: kv[0].lower())]
         if args.json:

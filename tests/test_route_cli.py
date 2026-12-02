@@ -201,6 +201,7 @@ UNREADABLE_ALIAS_FILES = [
     pytest.param(b"\xff\xfe\x00{}", id="not-utf8"),
     pytest.param(b'["example", "Test Chat"]', id="not-an-object"),
     pytest.param(b'{"aliases": ["example", "Test Chat"]}', id="aliases-not-an-object"),
+    pytest.param(b'{"aliases": []}', id="aliases-empty-list"),
 ]
 
 
@@ -215,3 +216,26 @@ def test_unreadable_alias_file_reads_as_no_aliases_and_is_left_alone(content, ru
     assert resolved.code == 0
     assert json.loads(resolved.out) == {"ok": True, "alias": "example", "target": "example", "matched": False}
     assert sandbox.routes_path.read_bytes() == content
+
+
+@pytest.mark.parametrize("command", [("set", "other", "Other Chat"), ("remove", "example")])
+@pytest.mark.parametrize("content", UNREADABLE_ALIAS_FILES)
+def test_alias_writes_refuse_to_replace_a_file_they_cannot_read(content, command, run_gmsg, sandbox):
+    sandbox.seed_routes(content)
+
+    result = run_gmsg("route", *command)
+
+    assert (result.code, result.out) == (1, "")
+    assert "fix or remove it before changing aliases" in result.err
+    assert sandbox.routes_path.read_bytes() == content
+    assert os.listdir(sandbox.state_dir) == ["routes.json"]
+
+
+@pytest.mark.parametrize("content", [b"", b" \n", b"null", b"{}", b'{"aliases": null}'])
+def test_alias_file_with_nothing_to_lose_is_filled_in(content, run_gmsg, sandbox):
+    sandbox.seed_routes(content)
+
+    result = run_gmsg("route", "set", "example", "Test Chat")
+
+    assert result.code == 0
+    assert stored(sandbox.routes_path) == {"aliases": {"example": "Test Chat"}}

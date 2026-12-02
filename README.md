@@ -146,6 +146,8 @@ gmsg route remove example
 
 Aliases are not stable Google conversation IDs. If Google Messages changes the displayed conversation title, update the alias.
 
+If the routes file cannot be parsed, lookups treat it as empty, and `route set` and `route remove` refuse to replace it until you fix or remove the file.
+
 ## Configuration
 
 Environment variables:
