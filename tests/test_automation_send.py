@@ -115,6 +115,14 @@ def test_refuses_to_type_once_the_tab_leaves_the_messages_origin(elsewhere, leav
     assert page.actions == [OPENED]
 
 
+def test_history_is_refused_once_the_tab_leaves_the_messages_origin():
+    page = FakeMessagesPage()
+    page.on_open = lambda: setattr(page, "url", "https://accounts.google.com/signin")
+
+    with pytest.raises(RuntimeError, match="outside the exact Google Messages origin"):
+        automation.get_history(page, "Test Chat")
+
+
 def test_history_is_refused_when_the_page_opens_another_conversation():
     page = FakeMessagesPage(["Test Chat", "Other Chat"])
     page.on_open = lambda: page.show_composer("Other Chat")

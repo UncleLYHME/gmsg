@@ -31,6 +31,15 @@ def test_new_exact_sent_message_requires_sequence_extension():
     assert not common.has_new_exact_sent_message(before, after, "exact", str.lower)
 
 
+def test_unchanged_history_of_repeated_messages_is_not_a_new_send():
+    # Identical texts sent in the same minute are indistinguishable, so an
+    # unchanged history also lines up with itself shifted by one message.
+    history = [{"direction": "sent", "body": "Same text", "timestamp": "9:00 AM"} for _ in range(3)]
+
+    assert not common.has_new_exact_sent_message(history, list(history), "same text", str.lower)
+    assert common.has_new_exact_sent_message(history, [*history, dict(history[0])], "same text", str.lower)
+
+
 def test_new_exact_sent_message_accepts_a_sliding_history_window():
     before = [
         {"direction": "sent", "body": f"message {index}", "timestamp": str(index)}

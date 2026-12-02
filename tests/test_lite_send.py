@@ -38,6 +38,7 @@ class FakeLite:
         self.delivers = False  # True: the send keystroke posts the typed text
         self.typed = []
         self.searched = []
+        self.tree_reads = 0
         self.send_keys = 0
         self.recovery_keystrokes = 0
         self.launched = []
@@ -63,6 +64,7 @@ class FakeLite:
         if "on findWebArea(e)" in script:
             return self.url + "\n"
         if "on collect(e)" in script:
+            self.tree_reads += 1
             return self.tree()
         if "on pressStart(e)" in script:
             wanted = literal(script, "wanted")
@@ -146,6 +148,26 @@ def test_wrapper_outside_messages_is_refused_without_any_keystroke(app):
 
     assert app.typed == []
     assert (app.send_keys, app.recovery_keystrokes) == (0, 0)
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        pytest.param(lambda: lite.lite_collect(), id="read"),
+        pytest.param(lambda: lite.lite_search_and_open("Test Chat"), id="search"),
+        pytest.param(lambda: lite.lite_set_textarea(BODY, "Test Chat"), id="type"),
+        pytest.param(lambda: lite.lite_press_send("Test Chat"), id="press-send"),
+    ],
+)
+def test_every_wrapper_action_rechecks_the_origin_itself(action, app):
+    # A wrapper can navigate between two steps of one command, so no action
+    # may rely on an earlier step's check.
+    app.url = "https://example.test/"
+
+    with pytest.raises(RuntimeError, match="outside the exact Google Messages origin"):
+        action()
+
+    assert (app.tree_reads, app.searched, app.typed, app.send_keys) == (0, [], [], 0)
 
 
 def test_unpaired_wrapper_is_never_typed_into(app):
