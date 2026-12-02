@@ -15,7 +15,7 @@ This project is early and sharp-edged. It automates a browser session, so treat 
 
 ## Requirements
 
-- Python 3.14.7 or later in the 3.14 series
+- Python 3.14.10 or later in the 3.14 series
 - Google Chrome, if using the `chrome` or `automation` backends. Install it from <https://www.google.com/chrome/>.
 - macOS, for the `lite` and `chrome` backends
 - A phone paired with Google Messages for Web: <https://messages.google.com/web>

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-02
+
+- Python 3.14.10 (CVE-2026-115557, Debian security updates).
+
 ## 2026-12-01
 
 - Corrected source restore, browser setup and configuration instructions.

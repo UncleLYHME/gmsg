@@ -4,7 +4,7 @@ This document intentionally contains no operator hostnames, private paths, backu
 
 ## Restore
 
-Use Python 3.14.7 or later in the 3.14 series.
+Use Python 3.14.10 or later in the 3.14 series.
 
 ```sh
 git clone https://github.com/UncleLYHME/gmsg.git
