@@ -3,6 +3,7 @@
 ## 2026-12-02
 
 - Python 3.14.10 (CVE-2026-115557, Debian security updates).
+- Running `gmsg` without a command now prints help and exits 2 in every backend mode. It used to exit silently in `chrome` and `lite` modes and launch the browser first in `automation` mode.
 
 ## 2026-12-01
 

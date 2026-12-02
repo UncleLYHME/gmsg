@@ -143,6 +143,11 @@ def main() -> int:
     parser = build_parser()
     args = parser.parse_args()
 
+    if args.command is None:
+        # No command is a usage error; it must not start or drive a browser.
+        parser.print_help()
+        return 2
+
     if args.command == "send":
         if args.unsafe_text is not None:
             parser.error("message bodies must be provided by hidden prompt or standard input")

@@ -147,6 +147,19 @@ def test_argument_errors_exit_2_before_any_backend_or_local_write(
     assert not sandbox.state_dir.exists()
 
 
+@pytest.mark.parametrize("mode", MODES)
+def test_bare_gmsg_prints_help_and_exits_2_without_reaching_a_backend(
+    mode, monkeypatch, run_gmsg, dispatched
+):
+    monkeypatch.setattr(cli, "AUTH_MODE", mode)
+
+    result = run_gmsg()
+
+    assert result.code == 2
+    assert "usage: gmsg" in result.out
+    assert dispatched == []
+
+
 @pytest.mark.parametrize(
     ("error", "expected"),
     [
