@@ -8,8 +8,6 @@ from collections.abc import Callable
 
 from ..security import terminal_safe
 
-# Status text Google Messages appends to a message's aria-label.
-MESSAGE_SUFFIX_RE = r"\. Received on.*$|\. Sent on.*$|\. Read\..*$|\. Delivered\..*$|\. Pending.*$"
 _TIMESTAMP_RE = re.compile(r"(?:Sent|Received|Read|Delivered)\s+on\s+(.*?)(?:\.|$)")
 
 

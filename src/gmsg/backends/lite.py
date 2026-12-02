@@ -35,26 +35,6 @@ end tell
         open_lite_messages()
 
 
-def ensure_lite_messages() -> None:
-    if not lite_running():
-        open_lite_messages()
-    deadline = _time.time() + 20
-    reopened = False
-    while _time.time() < deadline:
-        if lite_running():
-            if lite_window_count() == 0 and not reopened:
-                reopen_lite_window()
-                reopened = True
-            try:
-                data = lite_status_data(open_if_needed=False)
-                if data.get("ok"):
-                    return
-            except Exception:
-                pass
-        _time.sleep(0.5)
-    raise RuntimeError("Google Messages Lite did not become available")
-
-
 def lite_collect() -> str:
     lite_require_origin()
     script = f'''{ORIGIN_GUARD}

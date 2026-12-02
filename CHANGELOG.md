@@ -3,6 +3,7 @@
 ## 2026-12-01
 
 - Corrected source restore, browser setup and configuration instructions.
+- Removed unused backend code.
 
 ## 2026-11-13
 
