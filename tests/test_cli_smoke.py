@@ -7,9 +7,16 @@ from pathlib import Path
 from gmsg.cli import build_parser, read_message
 
 
-def test_module_help_works_without_playwright():
+def test_module_help_works_without_playwright(tmp_path):
+    # A package that fails to import stands in for a missing Playwright, even
+    # on machines where the optional dependency is installed.
+    package = tmp_path / "shim" / "playwright"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("raise ImportError('playwright is not installed')\n")
     env = os.environ.copy()
-    env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
+    env["PYTHONPATH"] = os.pathsep.join(
+        [str(package.parent), str(Path(__file__).resolve().parents[1] / "src")]
+    )
     result = subprocess.run(
         [sys.executable, "-m", "gmsg", "--help"],
         text=True,
